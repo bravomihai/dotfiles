@@ -389,6 +389,13 @@ hl.window_rule({
     no_focus = true,
 })
 
+hl.layer_rule({
+    name = "waybar-glass",
+    match = { namespace = "^waybar$" },
+    blur = true,
+    ignore_alpha = 0.12,
+})
+
 -- Layer rules also return a handle.
 -- local overlayLayerRule = hl.layer_rule({
 --     name  = "no-anim-overlay",
