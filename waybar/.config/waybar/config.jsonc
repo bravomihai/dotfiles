@@ -1,7 +1,11 @@
 {
 	"layer": "top",
 	"position": "top",
-	"height": 30,
+	"height": 44,
+	"margin-top": 20,
+	"margin-right": 20,
+	"margin-bottom": 0,
+	"margin-left": 20,
 	"spacing": 8,
 
 	"modules-left": [
