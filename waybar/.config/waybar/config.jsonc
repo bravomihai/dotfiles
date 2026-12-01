@@ -63,7 +63,7 @@
 		"tooltip-format-ethernet": "Ethernet · {ifname}",
 		"format-wifi": "{signalStrength}%",
 		"format-disconnected": "Offline",
-		"on-click": "networkmanager_dmenu"
+		"on-click": "\"$HOME/.config/waybar/scripts/toggle-network-menu.sh\""
 	},
 
 	"pulseaudio": {
