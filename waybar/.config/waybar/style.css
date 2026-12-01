@@ -197,7 +197,20 @@ label:focus {
     color: @glass-alert;
 }
 
+#pulseaudio {
+    padding-left: 29px;
+    background-image: -gtk-recolor(url("/usr/share/icons/Adwaita/symbolic/status/audio-volume-high-symbolic.svg"));
+    background-position: 8px center;
+    background-repeat: no-repeat;
+    background-size: 16px 16px;
+}
+
+#pulseaudio.low {
+    background-image: -gtk-recolor(url("/usr/share/icons/Adwaita/symbolic/status/audio-volume-low-symbolic.svg"));
+}
+
 #pulseaudio.muted {
+    background-image: -gtk-recolor(url("/usr/share/icons/Adwaita/symbolic/status/audio-volume-muted-symbolic.svg"));
     color: @glass-muted;
 }
 

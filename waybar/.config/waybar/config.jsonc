@@ -66,8 +66,11 @@
 	},
 
 	"pulseaudio": {
-		"format": "VO: {volume}%",
+		"format": "{volume}%",
 		"format-muted": "Muted",
+		"states": {
+			"low": 50
+		},
 		"scroll-step": 5,
 		"max-volume": 100,
 		"on-click": "pkill -x pavucontrol || pavucontrol",
