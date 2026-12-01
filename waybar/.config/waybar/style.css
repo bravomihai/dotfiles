@@ -87,6 +87,27 @@ button:hover {
     color: @glass-text;
 }
 
+#cpu,
+#memory,
+#custom-gpu {
+    padding-left: 30px;
+    background-position: 8px center;
+    background-repeat: no-repeat;
+    background-size: 18px 18px;
+}
+
+#cpu {
+    background-image: url("cpu.svg");
+}
+
+#memory {
+    background-image: url("ram.svg");
+}
+
+#custom-gpu {
+    background-image: url("gpu.svg");
+}
+
 #battery,
 #disk,
 #temperature,

@@ -42,12 +42,12 @@
 	},
 	
 	"cpu": {
-		"format": "CPU {usage}%",
+		"format": "{usage}%",
 		"interval": 2
 	},
 
 	"memory": {
-		"format": "RAM {percentage}%",
+		"format": "{percentage}%",
 		"interval": 2
 	},
 	
