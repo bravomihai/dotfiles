@@ -59,7 +59,8 @@
 	},
 
 	"network": {
-		"format-ethernet": "ETH",
+		"format-ethernet": "\u00a0",
+		"tooltip-format-ethernet": "Ethernet · {ifname}",
 		"format-wifi": "WiFi {signalStrength}%",
 		"format-disconnected": "Offline"
 	},

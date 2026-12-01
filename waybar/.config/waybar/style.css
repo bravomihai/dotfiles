@@ -184,6 +184,15 @@ label:focus {
     background-color: #90b1b1;
 }
 
+/* A nonbreaking space keeps Waybar's Ethernet label visible for the icon. */
+#network.ethernet {
+    min-width: 22px;
+    background-image: url("ethernet.svg");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 22px 22px;
+}
+
 #network.disconnected {
     color: @glass-alert;
 }
