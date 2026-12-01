@@ -109,3 +109,28 @@ vim.lsp.config("ts_ls", {
 })
 
 vim.lsp.enable("ts_ls")
+
+-- C and C++ language server
+vim.lsp.config("clangd", {
+    cmd = { "clangd" },
+    filetypes = { "c", "cpp" },
+    root_markers = { ".clangd", "compile_commands.json", ".git" },
+    on_attach = function(_, bufnr)
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, {
+            buffer = bufnr,
+            desc = "Go to definition",
+        })
+    end,
+})
+
+vim.lsp.enable("clangd")
+
+vim.api.nvim_set_hl(0, "@lsp.type.macro.cpp", { link = "Function" })
+
+-- Format with clangd
+vim.keymap.set("n", "<leader>f", function()
+    vim.lsp.buf.format({ bufnr = bufnr, name = "clangd" })
+end, {
+    buffer = bufnr,
+    desc = "Format buffer",
+})
