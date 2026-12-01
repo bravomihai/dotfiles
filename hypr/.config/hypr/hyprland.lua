@@ -69,6 +69,7 @@ local menu        = "hyprlauncher"
 -- end)
 
 hl.on("hyprland.start", function()
+	hl.exec_cmd("swaybg -o DP-1 -c '#000000' -o DP-2 -c '#000000'")
 	hl.exec_cmd("waybar")
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("hypridle")
