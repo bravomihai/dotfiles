@@ -61,7 +61,7 @@
 	"network": {
 		"format-ethernet": "\u00a0",
 		"tooltip-format-ethernet": "Ethernet · {ifname}",
-		"format-wifi": "WiFi {signalStrength}%",
+		"format-wifi": "{signalStrength}%",
 		"format-disconnected": "Offline"
 	},
 
