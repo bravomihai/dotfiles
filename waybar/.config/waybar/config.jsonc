@@ -1,0 +1,76 @@
+{
+	"layer": "top",
+	"position": "top",
+	"height": 30,
+	"spacing": 8,
+
+	"modules-left": [
+		"hyprland/workspaces",
+		"hyprland/window"
+	],
+
+	"modules-center": [
+		"clock"
+	],
+
+	"modules-right": [
+		"cpu",
+		"memory",
+		"custom/gpu",
+		"network",
+		"pulseaudio",
+		"tray"
+	],
+
+	"hyprland/workspaces": {
+		"format": "{id}",
+		"on-click": "activate",
+		"all-outputs": false
+	},
+
+	"hyprland/window": {
+		"max-lengtth": 40
+	},
+
+	"clock": {
+		"format": "{:%d %b %Y | %H:%M:%S}",
+		"interval": 1
+	},
+	
+	"cpu": {
+		"format": "CPU {usage}%",
+		"interval": 2
+	},
+
+	"memory": {
+		"format": "RAM {percentage}%",
+		"interval": 2
+	},
+	
+	"custom/gpu": {
+		"exec": "$HOME/.config/waybar/scripts/gpu.sh",
+		"format": "{}",
+		"interval": 3,
+		"tooltip": false
+	},
+
+	"network": {
+		"format-ethernet": "ETH",
+		"format-wifi": "WiFi {signalStrength}%",
+		"format-disconnected": "Offline"
+	},
+
+	"pulseaudio": {
+		"format": "VO: {volume}%",
+		"format-muted": "Muted",
+		"scroll-step": 5,
+		"max-volume": 100,
+		"on-click": "pkill -x pavucontrol || pavucontrol",
+		"on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+	},
+
+	"tray": {
+		"spacing": 10
+	}
+}
+
