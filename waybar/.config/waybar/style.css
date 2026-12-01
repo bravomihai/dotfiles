@@ -1,6 +1,8 @@
 @define-color glass-text #efeff3;
 @define-color glass-muted #bdbdc6;
 @define-color glass-alert #ffc0c4;
+@define-color glass-hover rgba(221, 220, 236, 0.14);
+@define-color glass-highlight rgba(255, 255, 255, 0.14);
 
 * {
     /* `otf-font-awesome` is required to be installed for icons */
@@ -38,8 +40,30 @@ button:hover {
     box-shadow: inset 0 -3px #ffffff;
 }
 
-#pulseaudio:hover {
-    background-color: rgba(255, 255, 255, 0.09);
+#workspaces button,
+#network,
+#pulseaudio,
+#tray > widget > image {
+    border-radius: 8px;
+    transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+#network,
+#pulseaudio,
+#tray > widget > image {
+    margin: 6px 0;
+}
+
+#tray > widget > image {
+    padding: 0 5px;
+}
+
+#workspaces button:hover,
+#network:hover,
+#pulseaudio:hover,
+#tray > widget:hover > image {
+    background-color: @glass-hover;
+    box-shadow: inset 0 1px @glass-highlight;
 }
 
 #workspaces button {
@@ -48,20 +72,17 @@ button:hover {
     margin: 6px 1px;
     padding: 0 6px;
     background: transparent;
-    border-radius: 8px;
     box-shadow: none;
     color: @glass-muted;
 }
 
 #workspaces button:hover {
-    background-color: rgba(255, 255, 255, 0.09);
-    box-shadow: none;
     color: @glass-text;
 }
 
 #workspaces button.focused, #workspaces button.active {
     background-color: rgba(221, 220, 236, 0.18);
-    box-shadow: inset 0 1px rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px @glass-highlight;
     color: @glass-text;
 }
 
