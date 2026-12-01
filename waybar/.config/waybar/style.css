@@ -214,16 +214,24 @@ label:focus {
     background-size: 22px 22px;
 }
 
+#network.wifi,
+#pulseaudio {
+    padding-left: 29px;
+    background-position: 8px center;
+    background-repeat: no-repeat;
+    background-size: 16px 16px;
+}
+
+#network.wifi {
+    background-image: -gtk-recolor(url("/usr/share/icons/Adwaita/symbolic/status/network-wireless-signal-excellent-symbolic.svg"));
+}
+
 #network.disconnected {
     color: @glass-alert;
 }
 
 #pulseaudio {
-    padding-left: 29px;
     background-image: -gtk-recolor(url("/usr/share/icons/Adwaita/symbolic/status/audio-volume-high-symbolic.svg"));
-    background-position: 8px center;
-    background-repeat: no-repeat;
-    background-size: 16px 16px;
 }
 
 #pulseaudio.low {
