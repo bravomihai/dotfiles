@@ -22,6 +22,12 @@
 ---- MONITORS ----
 ------------------
 
+hl.config({
+    render = {
+        cm_auto_hdr = 0,
+    },
+})
+
 -- See https://wiki.hypr.land/configuring/core/monitors/
 hl.monitor({
     output   = "desc:AOC Q27G4 2S6RAHA036048",
@@ -73,7 +79,6 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("waybar")
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("hypridle")
-    hl.exec_cmd("hyprctl output create headless OBS-VIRTUAL")
 end)
 
 -------------------------------
@@ -255,10 +260,10 @@ hl.config({
 
 hl.config({
     input = {
-        kb_layout  = "us",
+        kb_layout  = "us,ro",
         kb_variant = "",
         kb_model   = "",
-        kb_options = "",
+        kb_options = "grp:lalt_lshift_toggle",
         kb_rules   = "",
 
         follow_mouse = 1,
@@ -319,8 +324,8 @@ hl.bind("SUPER + SHIFT + S",
 hl.bind("Print",
 	hl.dsp.exec_cmd("grim - | wl-copy"))
 
-
-
+-- Emojis
+    hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("rofimoji --selector rofi --action copy"))
 
 -- Switch workspaces with mainMod + [0-9]
 -- Move active window to a workspace with mainMod + SHIFT + [0-9]
@@ -356,6 +361,11 @@ hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = tr
 hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
 
+-- Move active window
+hl.bind("SUPER + SHIFT + left", hl.dsp.window.move({ direction = "left" }))
+hl.bind("SUPER + SHIFT + right", hl.dsp.window.move({ direction = "right" }))
+hl.bind("SUPER + SHIFT + up", hl.dsp.window.move({ direction = "up" }))
+hl.bind("SUPER + SHIFT + down", hl.dsp.window.move({ direction = "down" }))
 
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
