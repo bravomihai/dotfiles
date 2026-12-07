@@ -315,7 +315,6 @@ hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
 -- Rofi
 hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("rofi -show drun"))
-hl.bind("SUPER + B", hl.dsp.exec_cmd("brave"))
 
 -- Screenshots
 hl.bind("SUPER + SHIFT + S",
