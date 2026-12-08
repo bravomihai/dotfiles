@@ -1,2 +1,10 @@
 default-timeout=5000
 ignore-timeout=1
+
+border-radius=14
+background-color=#000000
+text-color=#FFFFFF
+border-size=0
+padding=10
+border-size=1
+border-color=#FFFFFF
