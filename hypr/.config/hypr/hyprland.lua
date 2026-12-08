@@ -79,6 +79,7 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("waybar")
 	hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("hypridle")
+    hl.exec_cmd("wl-paste --watch cliphist store")
 end)
 
 -------------------------------
@@ -315,6 +316,12 @@ hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
 -- Rofi
 hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("rofi -show drun"))
+
+-- cliphist
+hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd([[
+    item=$(cliphist list | rofi -dmenu -i -no-custom -display-columns 2 -p Clipboard) &&
+        printf '%s\n' "$item" | cliphist decode | wl-copy
+]]))
 
 -- Screenshots
 hl.bind("SUPER + SHIFT + S",
