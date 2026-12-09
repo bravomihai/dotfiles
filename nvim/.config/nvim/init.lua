@@ -24,17 +24,19 @@ vim.opt.clipboard:append("unnamedplus")
 
 vim.pack.add({
     { src = "https://github.com/nvim-mini/mini.pick", version = "stable" },
+    { src = "https://github.com/nvim-mini/mini.pairs", version = "stable" },
     { src = "https://github.com/nvim-treesitter/nvim-treesitter", version = "main" },
     { src = "https://github.com/lewis6991/gitsigns.nvim" },
 })
 
 require("mini.pick").setup()
+require("mini.pairs").setup()
 require("gitsigns").setup()
 
 -- Tree-sitter highlighting
 vim.api.nvim_create_autocmd("FileType", {
     group = vim.api.nvim_create_augroup("UserTreesitter", { clear = true }),
-    pattern = { "typescript", "typescriptreact" },
+    pattern = { "typescript", "typescriptreact", "c", "cpp", "arduino" },
     callback = function(event)
         local lang = vim.treesitter.language.get_lang(event.match)
         if lang and vim.treesitter.language.add(lang) then
@@ -94,6 +96,10 @@ vim.api.nvim_create_autocmd("LspAttach", {
         end
 
         if client:supports_method("textDocument/completion", event.buf) then
+            vim.api.nvim_buf_call(event.buf, function()
+                vim.opt_local.complete:prepend("o")
+                vim.opt_local.autocomplete = true
+            end)
             vim.lsp.completion.enable(true, client.id, event.buf, {
                 autotrigger = true,
             })
@@ -125,7 +131,7 @@ vim.lsp.config("clangd", {
 
 vim.lsp.enable("clangd")
 
-vim.api.nvim_set_hl(0, "@lsp.type.macro.cpp", { link = "Function" })
+vim.api.nvim_set_hl(0, "@lsp.type.macro.cpp", { link = "Macro" })
 
 -- Format with clangd
 vim.keymap.set("n", "<leader>f", function()
@@ -133,4 +139,457 @@ vim.keymap.set("n", "<leader>f", function()
 end, {
     buffer = bufnr,
     desc = "Format buffer",
+})
+
+-- Obsidian Red colorscheme
+
+vim.opt.termguicolors = true
+vim.o.background = "dark"
+
+vim.cmd("highlight clear")
+
+if vim.fn.exists("syntax_on") == 1 then
+    vim.cmd("syntax reset")
+end
+
+vim.g.colors_name = "obsidian-red"
+
+local function hl(groups, opts)
+    if type(groups) == "string" then
+        groups = { groups }
+    end
+
+    for _, group in ipairs(groups) do
+        vim.api.nvim_set_hl(0, group, opts)
+    end
+end
+
+-- =========================================================
+-- Editor
+-- =========================================================
+
+hl("Normal",       { fg = "#D4D4D4", bg = "#000000" })
+hl("LineNr",       { fg = "#999999" })
+hl("CursorLineNr", { fg = "#FE4D4D" })
+hl("CursorLine",   { bg = "#222222" })
+hl("Cursor",       { fg = "#000000", bg = "#E5E5E5" })
+hl("Visual",       { bg = "#38465B" })
+
+hl("StatusLine", {
+    fg = "#C8C8C8",
+    bg = "#292929",
+})
+
+hl({
+    "TabLine",
+    "TabLineFill",
+    "TabLineSel",
+}, {
+    fg = "#C8C8C8",
+    bg = "#292929",
+})
+
+hl({
+    "Search",
+    "IncSearch",
+}, {
+    fg = "#D4D4D4",
+    bg = "#752428",
+})
+
+-- =========================================================
+-- Comments
+-- =========================================================
+
+hl({
+    "Comment",
+    "@comment",
+    "@lsp.type.comment",
+}, {
+    fg = "#747474",
+    italic = true,
+})
+
+hl("@comment.documentation", {
+    fg = "#969696",
+    italic = true,
+})
+
+hl({
+    "Todo",
+    "@comment.todo",
+    "@comment.warning",
+}, {
+    fg = "#FE4D4D",
+    bold = true,
+})
+
+-- =========================================================
+-- Keywords
+-- =========================================================
+
+-- General keywords
+hl({
+    "Keyword",
+    "@keyword",
+    "@lsp.type.keyword",
+}, {
+    fg = "#FE4D4D",
+})
+
+-- Conditionals
+hl({
+    "Conditional",
+    "@keyword.conditional",
+}, {
+    fg = "#FE4D4D",
+})
+
+-- Loops
+hl({
+    "Repeat",
+    "@keyword.repeat",
+}, {
+    fg = "#FE4D4D",
+})
+
+-- Return statements
+hl("@keyword.return", {
+    fg = "#FE4D4D",
+})
+
+-- Modifiers
+hl({
+    "@keyword.modifier",
+    "@lsp.type.modifier",
+}, {
+    fg = "#E88B8B",
+})
+
+-- Exceptions
+hl({
+    "Exception",
+    "@keyword.exception",
+}, {
+    fg = "#FE4D4D",
+})
+
+-- Imports and includes
+hl({
+    "Include",
+    "@keyword.import",
+}, {
+    fg = "#E88B8B",
+})
+
+-- Storage classes and qualifiers
+hl({
+    "StorageClass",
+    "@keyword.storage",
+    "@type.qualifier",
+}, {
+    fg = "#E88B8B",
+})
+
+-- Preprocessor directives
+hl({
+    "PreProc",
+    "@keyword.directive",
+    "@keyword.directive.define",
+}, {
+    fg = "#E88B8B",
+})
+
+-- =========================================================
+-- Literals
+-- =========================================================
+
+-- Strings
+hl({
+    "String",
+    "@string",
+    "@lsp.type.string",
+}, {
+    fg = "#C4B49A",
+})
+
+-- Escape sequences
+hl("@string.escape", {
+    fg = "#E8C39E",
+})
+
+-- Characters
+hl({
+    "Character",
+    "@character",
+}, {
+    fg = "#C4B49A",
+})
+
+-- Integers
+hl({
+    "Number",
+    "@number",
+    "@lsp.type.number",
+}, {
+    fg = "#D4A0A0",
+})
+
+-- Floating-point numbers
+hl({
+    "Float",
+    "@number.float",
+}, {
+    fg = "#D4A0A0",
+})
+
+-- Booleans
+hl({
+    "Boolean",
+    "@boolean",
+}, {
+    fg = "#E88B8B",
+})
+
+-- Null, None, nil and built-in constants
+hl("@constant.builtin", {
+    fg = "#E88B8B",
+})
+
+-- =========================================================
+-- Identifiers
+-- =========================================================
+
+-- Constants
+hl({
+    "Constant",
+    "@constant",
+    "@lsp.typemod.variable.readonly",
+}, {
+    fg = "#E8A6A6",
+})
+
+-- Variables
+hl({
+    "@variable",
+    "@lsp.type.variable",
+}, {
+    fg = "#D4D4D4",
+})
+
+-- Built-in variables
+hl("@variable.builtin", {
+    fg = "#A5B5C7",
+})
+
+-- Parameters
+hl({
+    "@variable.parameter",
+    "@lsp.type.parameter",
+}, {
+    fg = "#B8B8B8",
+})
+
+-- Properties and fields
+hl({
+    "@variable.member",
+    "@property",
+    "@lsp.type.property",
+}, {
+    fg = "#B5BFCA",
+})
+
+-- Namespaces and modules
+hl({
+    "@module",
+    "@lsp.type.namespace",
+}, {
+    fg = "#A5B5C7",
+})
+
+-- =========================================================
+-- Types
+-- =========================================================
+
+-- Types and aliases
+hl({
+    "Type",
+    "@type",
+    "@lsp.type.type",
+}, {
+    fg = "#A5B5C7",
+})
+
+-- Primitive types
+hl({
+    "@type.builtin",
+    "@lsp.typemod.type.defaultLibrary",
+}, {
+    fg = "#A5B5C7",
+})
+
+-- Classes
+hl("@lsp.type.class", {
+    fg = "#A5B5C7",
+})
+
+-- Structures
+hl({
+    "Structure",
+    "@lsp.type.struct",
+}, {
+    fg = "#A5B5C7",
+})
+
+-- Interfaces
+hl("@lsp.type.interface", {
+    fg = "#B8C8D8",
+})
+
+-- Enumerations
+hl("@lsp.type.enum", {
+    fg = "#A5B5C7",
+})
+
+-- Enumeration members
+hl("@lsp.type.enumMember", {
+    fg = "#E8A6A6",
+})
+
+-- Generic type parameters
+hl("@lsp.type.typeParameter", {
+    fg = "#C4B49A",
+})
+
+-- =========================================================
+-- Functions and methods
+-- =========================================================
+
+-- Function declarations
+hl({
+    "Function",
+    "@function",
+    "@lsp.typemod.function.declaration",
+    "@lsp.typemod.function.definition",
+}, {
+    fg = "#E4DDD5",
+})
+
+-- Function calls
+hl({
+    "@function.call",
+    "@lsp.type.function",
+}, {
+    fg = "#C8C0B8",
+})
+
+-- Method declarations
+hl({
+    "@function.method",
+    "@lsp.typemod.method.declaration",
+    "@lsp.typemod.method.definition",
+}, {
+    fg = "#E4DDD5",
+})
+
+-- Method calls
+hl({
+    "@function.method.call",
+    "@lsp.type.method",
+}, {
+    fg = "#C8C0B8",
+})
+
+-- Built-in functions
+hl({
+    "@function.builtin",
+    "@lsp.typemod.function.defaultLibrary",
+}, {
+    fg = "#B8C8D8",
+})
+
+-- Constructors
+hl("@constructor", {
+    fg = "#A5B5C7",
+})
+
+-- Macros
+hl({
+    "Macro",
+    "@function.macro",
+    "@lsp.type.macro",
+}, {
+    fg = "#E88B8B",
+})
+
+-- Decorators and attributes
+hl({
+    "@attribute",
+    "@lsp.type.decorator",
+}, {
+    fg = "#E88B8B",
+})
+
+-- =========================================================
+-- Operators and punctuation
+-- =========================================================
+
+-- Operators
+hl({
+    "Operator",
+    "@operator",
+    "@lsp.type.operator",
+}, {
+    fg = "#A0A0A0",
+})
+
+-- Brackets and braces
+hl("@punctuation.bracket", {
+    fg = "#D4D4D4",
+})
+
+-- Delimiters
+hl({
+    "Delimiter",
+    "@punctuation.delimiter",
+}, {
+    fg = "#858585",
+})
+
+-- Special punctuation
+hl({
+    "@punctuation.special",
+    "@character.special",
+}, {
+    fg = "#E88B8B",
+})
+
+-- =========================================================
+-- Diagnostics
+-- =========================================================
+
+hl("DiagnosticError", { fg = "#FF3333" })
+hl("DiagnosticWarn",  { fg = "#D9AD60" })
+hl("DiagnosticInfo",  { fg = "#8CAAC8" })
+hl("DiagnosticHint",  { fg = "#808080" })
+hl("DiagnosticOk",    { fg = "#8CA88A" })
+
+hl("DiagnosticUnderlineError", {
+    sp = "#FF3333",
+    undercurl = true,
+})
+
+hl("DiagnosticUnderlineWarn", {
+    sp = "#D9AD60",
+    undercurl = true,
+})
+
+hl("DiagnosticUnderlineInfo", {
+    sp = "#8CAAC8",
+    undercurl = true,
+})
+
+hl("DiagnosticUnderlineHint", {
+    sp = "#808080",
+    undercurl = true,
 })
