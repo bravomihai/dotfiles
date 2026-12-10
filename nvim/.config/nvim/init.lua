@@ -77,7 +77,99 @@ vim.keymap.set("n", "<leader>dl", "<cmd>!npm run lint -- %:S<cr>", {
     desc = "Lint current file with npm",
 })
 
+-- Completion
+vim.keymap.set("i", "<Tab>", function()
+    if vim.fn.pumvisible() == 0 then
+        return "<Tab>"
+    end
+
+    if vim.fn.complete_info({ "selected" }).selected == -1 then
+        return "<C-n><C-y>"
+    end
+
+    return "<C-y>"
+end, { expr = true, desc = "Accept completion or indent" })
+
 -- LSP
+
+vim.opt.completeopt:append({ "noselect", "menuone" })
+
+local function completion_context()
+    local row, column = unpack(vim.api.nvim_win_get_cursor(0))
+    local before = vim.api.nvim_get_current_line():sub(1, column)
+    local prefix = vim.fn.matchstr(before, [[\k*$]])
+    local leader = before:sub(1, #before - #prefix)
+
+    if vim.fn.strchars(prefix) < 3
+        and not vim.endswith(leader, ".")
+        and not vim.endswith(leader, "::")
+        and not vim.endswith(leader, "->")
+    then
+        return false
+    end
+
+    local captures = vim.treesitter.get_captures(0, { row - 1, column - 1 })
+    for index = #captures, 1, -1 do
+        local name = captures[index].capture
+        if name == "none" then
+            return true -- Tree-sitter a resetat highlight-ul șirului, de exemplu în ${...}.
+        end
+        if name:match("^string") or name:match("^comment") or name == "character" then
+            return false
+        end
+    end
+
+    local syntax = vim.fn.synIDattr(vim.fn.synID(row, column, 1), "name"):lower()
+    return not (syntax:find("string") or syntax:find("comment") or syntax:find("character"))
+end
+
+local completion_group = vim.api.nvim_create_augroup("UserCompletion", { clear = true })
+local manual_completion = false
+
+vim.api.nvim_create_autocmd("InsertCharPre", {
+    group = completion_group,
+    callback = function(event)
+        local char = vim.v.char
+        if vim.fn.match(char, [[^\k$]]) < 0 and char ~= "." and char ~= ":" and char ~= ">" then
+            return
+        end
+
+        vim.schedule(function()
+            if vim.api.nvim_get_current_buf() == event.buf and vim.fn.mode() == "i"
+                and #vim.lsp.get_clients({ bufnr = event.buf, method = "textDocument/completion" }) > 0
+                and completion_context()
+            then
+                manual_completion = false
+                vim.lsp.completion.get()
+            end
+        end)
+    end,
+})
+
+vim.api.nvim_create_autocmd("CompleteChanged", {
+    group = completion_group,
+    callback = function(event)
+        vim.schedule(function()
+            if not manual_completion and vim.api.nvim_get_current_buf() == event.buf
+                and vim.fn.pumvisible() == 1 and not completion_context()
+            then
+                vim.api.nvim_input("<C-e>")
+            end
+        end)
+    end,
+})
+
+vim.api.nvim_create_autocmd({ "CompleteDone", "InsertLeave" }, {
+    group = completion_group,
+    callback = function()
+        manual_completion = false
+    end,
+})
+
+vim.keymap.set("i", "<C-Space>", function()
+    manual_completion = true
+    vim.lsp.completion.get()
+end, { desc = "Request LSP completion" })
 
 -- Set up each buffer when a language server attaches.
 vim.api.nvim_create_autocmd("LspAttach", {
@@ -95,14 +187,19 @@ vim.api.nvim_create_autocmd("LspAttach", {
             })
         end
 
+        if client.name == "pyright" then
+            vim.keymap.set("i", ":", function()
+                if vim.fn.complete_info({ "mode" }).mode ~= "" then
+                    return "<C-e>:"
+                end
+                return ":"
+            end, { buffer = event.buf, expr = true })
+        end
+
         if client:supports_method("textDocument/completion", event.buf) then
-            vim.api.nvim_buf_call(event.buf, function()
-                vim.opt_local.complete:prepend("o")
-                vim.opt_local.autocomplete = true
-            end)
-            vim.lsp.completion.enable(true, client.id, event.buf, {
-                autotrigger = true,
-            })
+            if client:supports_method("textDocument/completion", event.buf) then
+                vim.lsp.completion.enable(true, client.id, event.buf)
+            end 
         end
     end,
 })
