@@ -391,6 +391,7 @@ hl("CursorLineNr", { fg = "#FE4D4D" })
 hl("CursorLine",   { bg = "#222222" })
 hl("Cursor",       { fg = "#000000", bg = "#E5E5E5" })
 hl("Visual",       { bg = "#38465B" })
+
 -- Completion menu
 hl("Pmenu",         { fg = "#D4D4D4", bg = "#292929" })
 hl("PmenuSel",      { fg = "#E5E5E5", bg = "#752428" })
@@ -398,6 +399,15 @@ hl("PmenuMatch",    { fg = "#FE4D4D", bold = true })
 hl("PmenuMatchSel", { fg = "#E5E5E5", bold = true })
 vim.opt.pumborder = "rounded"
 hl("PmenuBorder", { fg = "#FFFFFF", bg = "#000000" })
+
+-- File explorer
+hl("directoryDirectory",      { fg = "#E88B8B", bold = true })
+hl("DirectoryHiddenDir",      { fg = "#A97378", bold = true })
+hl("DirectoryHiddenFile",     { fg = "#8D7477" })
+hl("DirectoryTypeScriptExt",  { fg = "#E8A6A6" })
+hl("DirectoryJavaScriptExt",  { fg = "#D9938B" })
+hl("DirectoryConfigExt",      { fg = "#C09A96" })
+hl("DirectoryMarkdownExt",    { fg = "#B49A9D" })
 
 -- Mode indicator
 hl("ModeMsg", { fg = "#FE4D4D", bold = false })
