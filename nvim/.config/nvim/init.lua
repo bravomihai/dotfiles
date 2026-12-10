@@ -54,16 +54,127 @@ vim.keymap.set("n", "<leader>fb", "<cmd>Pick buffers<cr>", { desc = "Find open b
 vim.keymap.set("n", "<leader><leader>", "<cmd>b#<cr>", { desc = "Switch to alternate buffer" })
 
 -- Window splits
-vim.keymap.set("n", "<leader>sw", "<cmd>leftabove split<cr>", { desc = "Split above" })
-vim.keymap.set("n", "<leader>sa", "<cmd>leftabove vsplit<cr>", { desc = "Split left" })
-vim.keymap.set("n", "<leader>ss", "<cmd>rightbelow split<cr>", { desc = "Split below" })
-vim.keymap.set("n", "<leader>sd", "<cmd>rightbelow vsplit<cr>", { desc = "Split right" })
+local function split_for_buffer(editor_cmd, terminal_cmd)
+    return function()
+        if vim.bo.buftype == "terminal" then
+            vim.cmd(terminal_cmd)
+            vim.cmd.terminal()
+            vim.cmd.startinsert()
+        else
+            vim.cmd(editor_cmd)
+        end
+    end
+end
+
+vim.keymap.set("n", "<leader>sw", split_for_buffer("leftabove split", "leftabove new"), { desc = "Split above" })
+vim.keymap.set("n", "<leader>sa", split_for_buffer("leftabove vsplit", "leftabove vnew"), { desc = "Split left" })
+vim.keymap.set("n", "<leader>ss", split_for_buffer("rightbelow split", "rightbelow new"), { desc = "Split below" })
+vim.keymap.set("n", "<leader>sd", split_for_buffer("rightbelow vsplit", "rightbelow vnew"), { desc = "Split right" })
 
 -- Window navigation
 vim.keymap.set("n", "<leader>ww", "<cmd>wincmd k<cr>", { desc = "Focus window above" })
 vim.keymap.set("n", "<leader>wa", "<cmd>wincmd h<cr>", { desc = "Focus window left" })
 vim.keymap.set("n", "<leader>ws", "<cmd>wincmd j<cr>", { desc = "Focus window below" })
 vim.keymap.set("n", "<leader>wd", "<cmd>wincmd l<cr>", { desc = "Focus window right" })
+vim.keymap.set("t", "<Esc>", [[<C-\><C-n>]], { desc = "Exit terminal mode" })
+
+vim.api.nvim_create_autocmd("TermOpen", {
+    group = vim.api.nvim_create_augroup("ToggleTerminalSessions", { clear = true }),
+    callback = function(event)
+        local tab = vim.api.nvim_get_current_tabpage()
+        local saved = vim.t[tab].toggle_terminal_buffers or {}
+
+        if not vim.tbl_contains(saved, event.buf) then
+            table.insert(saved, event.buf)
+        end
+        vim.t[tab].toggle_terminal_buffers = saved
+    end,
+})
+
+vim.keymap.set({ "n", "i", "t" }, "<C-`>", function()
+    local tab = vim.api.nvim_get_current_tabpage()
+    local saved = vim.t[tab].toggle_terminal_buffers or {}
+
+    -- With only one tab, also recover terminals opened before this mapping was loaded.
+    if #vim.api.nvim_list_tabpages() == 1 then
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+            if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "terminal"
+                and not vim.tbl_contains(saved, buf)
+            then
+                table.insert(saved, buf)
+            end
+        end
+    end
+
+    local terminal_wins = {}
+    local split_count = 0
+
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+        if vim.api.nvim_win_get_config(win).relative == "" then
+            split_count = split_count + 1
+            local buf = vim.api.nvim_win_get_buf(win)
+
+            if vim.bo[buf].buftype == "terminal" then
+                table.insert(terminal_wins, win)
+                vim.bo[buf].bufhidden = "hide"
+                if not vim.tbl_contains(saved, buf) then
+                    table.insert(saved, buf)
+                end
+            end
+        end
+    end
+
+    if #terminal_wins > 0 then
+        vim.t[tab].toggle_terminal_buffers = saved
+
+        local keep
+        if #terminal_wins == split_count then
+            keep = terminal_wins[1]
+            vim.api.nvim_set_current_win(keep)
+            vim.cmd.enew()
+        end
+
+        for _, win in ipairs(terminal_wins) do
+            if win ~= keep then
+                vim.api.nvim_win_hide(win)
+            end
+        end
+        return
+    end
+
+    saved = vim.tbl_filter(function(buf)
+        return vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "terminal"
+    end, saved)
+    vim.t[tab].toggle_terminal_buffers = saved
+
+    if #saved == 0 then
+        vim.cmd("botright 12new")
+        vim.cmd.terminal()
+    else
+        for index, buf in ipairs(saved) do
+            vim.cmd(index == 1 and "botright 12split" or "rightbelow vsplit")
+            vim.api.nvim_win_set_buf(0, buf)
+        end
+    end
+
+    vim.cmd.startinsert()
+end, { desc = "Toggle terminal splits" })
+
+vim.keymap.set("n", "<leader>tn", function()
+    local split = "botright 12new"
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local buf = vim.api.nvim_win_get_buf(win)
+        if vim.api.nvim_win_get_config(win).relative == "" and vim.bo[buf].buftype == "terminal" then
+            vim.api.nvim_set_current_win(win)
+            split = "rightbelow vnew"
+            break
+        end
+    end
+
+    vim.cmd(split)
+    vim.cmd.terminal()
+    vim.cmd.startinsert()
+end, { desc = "Open a new terminal session" })
 
 -- Jump history
 vim.keymap.set("n", "<leader>jb", "<C-o>", { desc = "Jump back" })
