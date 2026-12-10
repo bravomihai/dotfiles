@@ -199,7 +199,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
         if client:supports_method("textDocument/completion", event.buf) then
             if client:supports_method("textDocument/completion", event.buf) then
                 vim.lsp.completion.enable(true, client.id, event.buf)
-            end 
+            end
         end
     end,
 })
