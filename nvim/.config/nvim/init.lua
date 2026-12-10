@@ -45,7 +45,10 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
--- Global keymaps
+-- Global keymaps && commands
+
+-- Custom commands
+vim.api.nvim_create_user_command("Q", "qall", { desc = "Quit Neovim" })
 
 -- Search and buffers
 vim.keymap.set("n", "<leader>ff", "<cmd>Pick files<cr>", { desc = "Find files" })
