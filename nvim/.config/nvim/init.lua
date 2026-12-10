@@ -107,13 +107,20 @@ vim.api.nvim_create_autocmd("LspAttach", {
     end,
 })
 
+-- Python
+vim.lsp.config("pyright", {
+    cmd = { "pyright-langserver", "--stdio" },
+    filetypes = { "python" },
+    root_markers = { { "pyrightconfig.json", "pyproject.toml" }, ".git" },
+})
+vim.lsp.enable("pyright")
+
 -- TypeScript and JavaScript
 vim.lsp.config("ts_ls", {
     cmd = { "typescript-language-server", "--stdio" },
     filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
     root_markers = { { "tsconfig.json", "jsconfig.json" }, "package.json", ".git" },
 })
-
 vim.lsp.enable("ts_ls")
 
 -- C and C++ language server
@@ -128,7 +135,6 @@ vim.lsp.config("clangd", {
         })
     end,
 })
-
 vim.lsp.enable("clangd")
 
 vim.api.nvim_set_hl(0, "@lsp.type.macro.cpp", { link = "Macro" })
