@@ -277,6 +277,16 @@ hl("CursorLineNr", { fg = "#FE4D4D" })
 hl("CursorLine",   { bg = "#222222" })
 hl("Cursor",       { fg = "#000000", bg = "#E5E5E5" })
 hl("Visual",       { bg = "#38465B" })
+-- Completion menu
+hl("Pmenu",         { fg = "#D4D4D4", bg = "#292929" })
+hl("PmenuSel",      { fg = "#E5E5E5", bg = "#752428" })
+hl("PmenuMatch",    { fg = "#FE4D4D", bold = true })
+hl("PmenuMatchSel", { fg = "#E5E5E5", bold = true })
+vim.opt.pumborder = "rounded"
+hl("PmenuBorder", { fg = "#FFFFFF", bg = "#000000" })
+
+-- Mode indicator
+hl("ModeMsg", { fg = "#FE4D4D", bold = false })
 
 hl("StatusLine", {
     fg = "#C8C8C8",
