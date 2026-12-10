@@ -36,7 +36,7 @@ require("gitsigns").setup()
 -- Tree-sitter highlighting
 vim.api.nvim_create_autocmd("FileType", {
     group = vim.api.nvim_create_augroup("UserTreesitter", { clear = true }),
-    pattern = { "typescript", "typescriptreact", "c", "cpp", "arduino" },
+    pattern = { "typescript", "typescriptreact", "c", "cpp", "arduino", "python" },
     callback = function(event)
         local lang = vim.treesitter.language.get_lang(event.match)
         if lang and vim.treesitter.language.add(lang) then
