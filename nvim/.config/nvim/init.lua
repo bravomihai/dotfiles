@@ -392,6 +392,11 @@ then
             capabilities = {
                 textDocument = {
                     semanticTokens = vim.NIL,
+                    completion = {
+                        completionItem = {
+                            insertReplaceSupport = false,
+                        },
+                    },
                 },
                 workspace = {
                     semanticTokens = {
