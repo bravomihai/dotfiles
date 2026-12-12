@@ -358,6 +358,76 @@ end, {
     desc = "Format buffer",
 })
 
+-- Arduino language server
+local arduino_config = vim.fn.expand("~/.arduino15/arduino-cli.yaml")
+
+if vim.fn.executable("arduino-cli") == 1
+    and vim.fn.executable("arduino-language-server") == 1
+    and vim.fn.executable("clangd") == 1
+then
+    -- Initialize Arduino CLI configuration if missing.
+    if vim.fn.filereadable(arduino_config) == 0 then
+        local result = vim.system({
+            "arduino-cli", "config", "init",
+            "--dest-file", arduino_config,
+        }, { text = true }):wait()
+
+        if result.code ~= 0 then
+            vim.notify(result.stderr, vim.log.levels.ERROR)
+        end
+    end
+
+    if vim.fn.filereadable(arduino_config) == 1 then
+        vim.lsp.config("arduino_language_server", {
+            cmd = {
+                "arduino-language-server",
+                "-cli-config", arduino_config,
+            },
+
+            filetypes = { "arduino" },
+            root_markers = { "sketch.yaml" },
+            workspace_required = true,
+
+            -- Disable unsupported semantic token capabilities.
+            capabilities = {
+                textDocument = {
+                    semanticTokens = vim.NIL,
+                },
+                workspace = {
+                    semanticTokens = {
+                        refreshSupport = false,
+                    },
+                },
+            },
+
+            -- Normalize invalid completion responses.
+            on_init = function(client)
+                local request = client.request
+
+                client.request = function(self, method, params, handler, bufnr)
+                    if method == "textDocument/completion" and handler then
+                        local original_handler = handler
+
+                        handler = function(err, result, ctx, config)
+                            if type(result) == "table"
+                                and result.items == vim.NIL
+                            then
+                                result.items = {}
+                            end
+
+                            return original_handler(err, result, ctx, config)
+                        end
+                    end
+
+                    return request(self, method, params, handler, bufnr)
+                end
+            end,
+        })
+
+        vim.lsp.enable("arduino_language_server")
+    end
+end
+
 -- Obsidian Red colorscheme
 
 vim.opt.termguicolors = true
