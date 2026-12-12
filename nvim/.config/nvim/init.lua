@@ -334,6 +334,35 @@ vim.lsp.config("ts_ls", {
 })
 vim.lsp.enable("ts_ls")
 
+-- Clangd configuration
+local function setup_clangd_config()
+    local config_home = vim.env.XDG_CONFIG_HOME
+        or vim.fn.expand("~/.config")
+
+    local config_dir = config_home .. "/clangd"
+    local config_file = config_dir .. "/config.yaml"
+
+    -- Preserve existing user configuration.
+    if vim.uv.fs_lstat(config_file) then
+        return
+    end
+
+    vim.fn.mkdir(config_dir, "p")
+
+    local config = {
+        "# Clangd configuration",
+        "",
+        "Completion:",
+        "    ArgumentLists: Delimiters",
+        "",
+        "# Additional configuration",
+    }
+
+    vim.fn.writefile(config, config_file)
+end
+
+setup_clangd_config()
+
 -- C and C++ language server
 vim.lsp.config("clangd", {
     cmd = { "clangd" },
