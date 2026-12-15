@@ -1,8 +1,5 @@
 -- Editor settings
 
--- Set the leader before defining keymaps.
-vim.g.mapleader = " "
-
 -- Indentation
 vim.opt.tabstop = 4
 vim.opt.shiftwidth = 4
@@ -50,146 +47,259 @@ vim.api.nvim_create_autocmd("FileType", {
 -- Custom commands
 vim.api.nvim_create_user_command("Q", "qall", { desc = "Quit Neovim" })
 
--- Search and buffers
-vim.keymap.set("n", "<leader>ff", "<cmd>Pick files<cr>", { desc = "Find files" })
-vim.keymap.set("n", "<leader>fg", "<cmd>Pick grep_live<cr>", { desc = "Search file contents" })
-vim.keymap.set("n", "<leader>fb", "<cmd>Pick buffers<cr>", { desc = "Find open buffers" })
-vim.keymap.set("n", "<leader><leader>", "<cmd>b#<cr>", { desc = "Switch to alternate buffer" })
+-- Navigation and terminal panel
+do
+    local api = vim.api
+    local win, buf = api.nvim_get_current_win, api.nvim_get_current_buf
+    local function terminal(b)
+        return vim.bo[b or 0].buftype == "terminal"
+    end
 
--- Window splits
-local function split_for_buffer(editor_cmd, terminal_cmd)
-    return function()
-        if vim.bo.buftype == "terminal" then
-            vim.cmd(terminal_cmd)
-            vim.cmd.terminal()
-            vim.cmd.startinsert()
-        else
-            vim.cmd(editor_cmd)
+    local group = api.nvim_create_augroup("TerminalPanel", { clear = true })
+    api.nvim_create_autocmd("TermOpen", {
+        group = group,
+        callback = function(ev)
+            vim.bo[ev.buf].bufhidden = "hide"
+            vim.b[ev.buf].panel_tab = api.nvim_get_current_tabpage()
+        end,
+    })
+
+    local function sessions()
+        local tab = api.nvim_get_current_tabpage()
+        return vim.tbl_filter(function(b)
+            if not api.nvim_buf_is_loaded(b) or not terminal(b) then return false end
+            local owner = vim.b[b].panel_tab
+            return owner == tab or not owner or not api.nvim_tabpage_is_valid(owner)
+        end, api.nvim_list_bufs())
+    end
+
+    function _G.TerminalPanelBar()
+        local entries = {}
+        local current = buf()
+        for i, b in ipairs(sessions()) do
+            local name = vim.fn.fnamemodify(api.nvim_buf_get_name(b), ":t")
+            local label = i .. ": " .. name:gsub("%%", "%%%%")
+            entries[i] = b == current and "[" .. label .. "]" or label
+        end
+        return table.concat(entries, "   ")
+    end
+    api.nvim_create_autocmd({ "BufWinEnter", "TermOpen" }, {
+        group = group,
+        callback = function()
+            if terminal() then
+                vim.wo.winbar = "%{%v:lua.TerminalPanelBar()%}"
+            elseif vim.wo.winbar:find("TerminalPanelBar", 1, true) then
+                vim.wo.winbar = ""
+            end
+        end,
+    })
+
+    local function visible(b)
+        for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
+            if api.nvim_win_get_config(w).relative == "" and terminal(api.nvim_win_get_buf(w))
+                and (not b or api.nvim_win_get_buf(w) == b) then return w end
         end
     end
-end
 
-vim.keymap.set("n", "<leader>sw", split_for_buffer("leftabove split", "leftabove new"), { desc = "Split above" })
-vim.keymap.set("n", "<leader>sa", split_for_buffer("leftabove vsplit", "leftabove vnew"), { desc = "Split left" })
-vim.keymap.set("n", "<leader>ss", split_for_buffer("rightbelow split", "rightbelow new"), { desc = "Split below" })
-vim.keymap.set("n", "<leader>sd", split_for_buffer("rightbelow vsplit", "rightbelow vnew"), { desc = "Split right" })
-
--- Window navigation
-vim.keymap.set("n", "<leader>ww", "<cmd>wincmd k<cr>", { desc = "Focus window above" })
-vim.keymap.set("n", "<leader>wa", "<cmd>wincmd h<cr>", { desc = "Focus window left" })
-vim.keymap.set("n", "<leader>ws", "<cmd>wincmd j<cr>", { desc = "Focus window below" })
-vim.keymap.set("n", "<leader>wd", "<cmd>wincmd l<cr>", { desc = "Focus window right" })
-vim.keymap.set("t", "<Esc>", [[<C-\><C-n>]], { desc = "Exit terminal mode" })
-
-vim.api.nvim_create_autocmd("TermOpen", {
-    group = vim.api.nvim_create_augroup("ToggleTerminalSessions", { clear = true }),
-    callback = function(event)
-        local tab = vim.api.nvim_get_current_tabpage()
-        local saved = vim.t[tab].toggle_terminal_buffers or {}
-
-        if not vim.tbl_contains(saved, event.buf) then
-            table.insert(saved, event.buf)
+    -- Keep split geometry separate from the list of live sessions.
+    local function snapshot(node, windows)
+        local kind, value = unpack(node)
+        if kind == "leaf" then
+            local b = api.nvim_win_get_buf(value)
+            if not terminal(b) then return end
+            table.insert(windows, value)
+            return { buffer = b, width = api.nvim_win_get_width(value),
+                height = api.nvim_win_get_height(value), active = value == win() }
         end
-        vim.t[tab].toggle_terminal_buffers = saved
-    end,
-})
+        local children = {}
+        for _, child in ipairs(value) do
+            local item = snapshot(child, windows)
+            if item then table.insert(children, item) end
+        end
+        if #children <= 1 then return children[1] end
+        return { kind = kind, children = children }
+    end
 
-vim.keymap.set({ "n", "i", "t" }, "<C-`>", function()
-    local tab = vim.api.nvim_get_current_tabpage()
-    local saved = vim.t[tab].toggle_terminal_buffers or {}
+    local function restore(node, sizes)
+        if node.buffer then
+            if not api.nvim_buf_is_loaded(node.buffer) or not terminal(node.buffer) then
+                api.nvim_win_hide(0)
+                return
+            end
+            api.nvim_win_set_buf(0, node.buffer)
+            node.win = win()
+            table.insert(sizes, node)
+            return
+        end
+        -- Make sibling windows before subdividing them into nested splits.
+        local targets = { win() }
+        for i = 2, #node.children do
+            vim.cmd(node.kind == "row" and "rightbelow vsplit" or "rightbelow split")
+            targets[i] = win()
+        end
+        for i, child in ipairs(node.children) do
+            api.nvim_set_current_win(targets[i])
+            restore(child, sizes)
+        end
+    end
 
-    -- With only one tab, also recover terminals opened before this mapping was loaded.
-    if #vim.api.nvim_list_tabpages() == 1 then
-        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-            if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "terminal"
-                and not vim.tbl_contains(saved, buf)
-            then
-                table.insert(saved, buf)
+    local function open_panel(create)
+        local layout = vim.t.panel_layout
+        vim.t.panel_layout = nil
+        vim.cmd("botright 12split")
+        local sizes = {}
+        if layout then restore(layout, sizes) end
+        if #sizes == 0 then
+            if layout then vim.cmd("botright 12split") end
+            local b = sessions()[1]
+            if b and not create then api.nvim_win_set_buf(0, b) else vim.cmd.terminal() end
+            return
+        end
+        local focus = sizes[1].win
+        for i = #sizes, 1, -1 do
+            local item = sizes[i]
+            api.nvim_win_set_height(item.win, item.height)
+            api.nvim_win_set_width(item.win, item.width)
+            if item.active then focus = item.win end
+        end
+        api.nvim_set_current_win(focus)
+        if create then vim.cmd.terminal() end
+    end
+
+    local function toggle()
+        local windows = {}
+        local layout = snapshot(vim.fn.winlayout(), windows)
+        if not layout then return open_panel() end
+        vim.t.panel_layout = layout
+        for _, w in ipairs(windows) do
+            if vim.fn.winnr("$") == 1 then
+                vim.cmd.enew()
+            else
+                api.nvim_win_hide(w)
             end
         end
+        local editor = vim.t.last_editor
+        if editor and api.nvim_win_is_valid(editor) then api.nvim_set_current_win(editor) end
     end
 
-    local terminal_wins = {}
-    local split_count = 0
-
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-        if vim.api.nvim_win_get_config(win).relative == "" then
-            split_count = split_count + 1
-            local buf = vim.api.nvim_win_get_buf(win)
-
-            if vim.bo[buf].buftype == "terminal" then
-                table.insert(terminal_wins, win)
-                vim.bo[buf].bufhidden = "hide"
-                if not vim.tbl_contains(saved, buf) then
-                    table.insert(saved, buf)
-                end
-            end
-        end
-    end
-
-    if #terminal_wins > 0 then
-        vim.t[tab].toggle_terminal_buffers = saved
-
-        local keep
-        if #terminal_wins == split_count then
-            keep = terminal_wins[1]
-            vim.api.nvim_set_current_win(keep)
-            vim.cmd.enew()
-        end
-
-        for _, win in ipairs(terminal_wins) do
-            if win ~= keep then
-                vim.api.nvim_win_hide(win)
-            end
-        end
-        return
-    end
-
-    saved = vim.tbl_filter(function(buf)
-        return vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "terminal"
-    end, saved)
-    vim.t[tab].toggle_terminal_buffers = saved
-
-    if #saved == 0 then
-        vim.cmd("botright 12new")
+    local function new_terminal()
+        local w = terminal() and win() or visible()
+        if not w then return open_panel(true) end
+        api.nvim_set_current_win(w)
         vim.cmd.terminal()
-    else
-        for index, buf in ipairs(saved) do
-            vim.cmd(index == 1 and "botright 12split" or "rightbelow vsplit")
-            vim.api.nvim_win_set_buf(0, buf)
+    end
+
+    local function cycle(step)
+        local in_shell = terminal()
+        local list = in_shell and sessions() or vim.tbl_filter(function(b)
+            return vim.bo[b].buflisted and vim.bo[b].buftype == ""
+        end, api.nvim_list_bufs())
+        if #list == 0 then return end
+        local i = vim.fn.index(list, buf())
+        if i < 0 and step < 0 then i = 0 end
+        local target = list[(i + step) % #list + 1]
+        local w = in_shell and visible(target)
+        if w then api.nvim_set_current_win(w) else vim.cmd.buffer(target) end
+    end
+
+    local function update()
+        if vim.bo.buftype ~= "" or not vim.bo.modified or api.nvim_buf_get_name(0) == "" then
+            return true
+        end
+        local ok, err = pcall(vim.cmd.update)
+        if not ok then vim.notify(err, vim.log.levels.ERROR) end
+        return ok
+    end
+
+    -- Leave text input before running a command, keeping the editor's last mode.
+    local function map(lhs, desc, action, opts)
+        opts = opts or {}
+        local modes = opts.shell and { "n", "x", "i", "t" } or { "n", "x", "i" }
+        for _, mode in ipairs(modes) do
+            local plug = "<Plug>(Nav-" .. desc:gsub(" ", "-") .. "-" .. mode .. ")"
+            local escape = mode == "n" and "" or [[<C-\><C-n>]]
+            vim.keymap.set(mode, lhs, escape .. plug, { desc = desc })
+            vim.keymap.set("n", plug, function()
+                local from_term = terminal()
+                if not from_term then
+                    vim.w.nav_insert = mode == "i"
+                    if mode == "i" then
+                        vim.b.nav_cursor = { normal = api.nvim_win_get_cursor(0),
+                            insert = api.nvim_buf_get_mark(0, "^") }
+                    else
+                        vim.b.nav_cursor = nil
+                    end
+                    vim.t.last_editor = win()
+                end
+                if not opts.no_save and not update() then return end
+                action()
+                if terminal() then
+                    if opts.resume then vim.cmd.startinsert() end
+                elseif opts.resume and (from_term and vim.w.nav_insert or mode == "i") then
+                    local cursor = vim.b.nav_cursor
+                    local at_end = false
+                    if cursor and vim.deep_equal(cursor.normal, api.nvim_win_get_cursor(0))
+                        and cursor.insert[1] == cursor.normal[1] then
+                        at_end = cursor.insert[2] >= #api.nvim_get_current_line()
+                        if not at_end then api.nvim_win_set_cursor(0, cursor.insert) end
+                    end
+                    vim.cmd.startinsert({ bang = at_end })
+                end
+            end, { desc = desc })
         end
     end
 
-    vim.cmd.startinsert()
-end, { desc = "Toggle terminal splits" })
+    local nav = { shell = true, resume = true }
+    map("<M-,>", "Previous buffer", function() cycle(-1) end, nav)
+    map("<M-.>", "Next buffer", function() cycle(1) end, nav)
+    map("<M-Space>", "Alternate buffer", function()
+        local alt = vim.fn.bufnr("#")
+        if alt > 0 and terminal(alt) == terminal() then vim.cmd.buffer(alt) end
+    end, { resume = true })
 
-vim.keymap.set("n", "<leader>tn", function()
-    local split = "botright 12new"
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-        local buf = vim.api.nvim_win_get_buf(win)
-        if vim.api.nvim_win_get_config(win).relative == "" and vim.bo[buf].buftype == "terminal" then
-            vim.api.nvim_set_current_win(win)
-            split = "rightbelow vnew"
-            break
-        end
+    for arrow, direction in pairs({ Up = "k", Down = "j", Left = "h", Right = "l" }) do
+        map("<M-" .. arrow .. ">", "Focus " .. arrow, function() vim.cmd.wincmd(direction) end, nav)
     end
+    for key, split in pairs({ w = "leftabove split", a = "leftabove vsplit",
+        s = "rightbelow split", d = "rightbelow vsplit" }) do
+        map("<M-s><M-" .. key .. ">", "Split " .. key, function()
+            local shell = terminal()
+            vim.cmd(split)
+            if shell then vim.cmd.terminal() end
+        end, nav)
+    end
+    vim.keymap.set("t", "<Esc>", [[<C-\><C-n>]], { desc = "Exit terminal mode" })
+    map("<C-`>", "Toggle terminal panel", toggle, nav)
+    map("<C-S-`>", "New terminal", new_terminal, nav)
+    map("<C-~>", "New terminal tilde", new_terminal, nav)
 
-    vim.cmd(split)
-    vim.cmd.terminal()
-    vim.cmd.startinsert()
-end, { desc = "Open a new terminal session" })
+    map("<M-j><M-b>", "Jump back", function() vim.cmd.normal({ vim.keycode("<C-o>"), bang = true }) end, nav)
+    map("<M-j><M-f>", "Jump forward", function() vim.cmd.normal({ vim.keycode("<C-i>"), bang = true }) end, nav)
+    map("<M-d><M-d>", "Show diagnostics", vim.diagnostic.open_float, { no_save = true })
+    map("<M-d><M-l>", "Lint file", function() vim.cmd("!npm run lint -- %:S") end)
 
--- Jump history
-vim.keymap.set("n", "<leader>jb", "<C-o>", { desc = "Jump back" })
-vim.keymap.set("n", "<leader>jf", "<C-i>", { desc = "Jump forward" })
-
--- Diagnostics
-vim.keymap.set("n", "<leader>dd", vim.diagnostic.open_float, {
-    desc = "Show line diagnostics",
-})
-vim.keymap.set("n", "<leader>dl", "<cmd>!npm run lint -- %:S<cr>", {
-    desc = "Lint current file with npm",
-})
+    -- Only Alt+f waits 400 ms. Leave timeoutlen and shell Readline bindings alone.
+    local picks = {
+        [vim.keycode("<M-f>")] = "files",
+        [vim.keycode("<M-g>")] = "grep_live",
+        [vim.keycode("<M-b>")] = "buffers",
+    }
+    map("<M-f>", "Find or format", function()
+        local key, origin = nil, buf()
+        vim.wait(400, function()
+            key = vim.fn.getcharstr(0)
+            return key ~= ""
+        end, 10)
+        if buf() ~= origin then return end
+        if picks[key] then
+            if update() then vim.cmd("Pick " .. picks[key]) end
+        elseif key and key ~= "" then
+            api.nvim_feedkeys(key, "mi", false)
+        elseif #vim.lsp.get_clients({ bufnr = 0, name = "clangd" }) > 0 then
+            vim.lsp.buf.format({ bufnr = 0, name = "clangd" })
+        end
+    end, { no_save = true })
+end
 
 -- Completion
 vim.keymap.set("i", "<Tab>", function()
@@ -378,14 +488,6 @@ vim.lsp.config("clangd", {
 vim.lsp.enable("clangd")
 
 vim.api.nvim_set_hl(0, "@lsp.type.macro.cpp", { link = "Macro" })
-
--- Format with clangd
-vim.keymap.set("n", "<leader>f", function()
-    vim.lsp.buf.format({ bufnr = bufnr, name = "clangd" })
-end, {
-    buffer = bufnr,
-    desc = "Format buffer",
-})
 
 -- Arduino language server
 local arduino_config = vim.fn.expand("~/.arduino15/arduino-cli.yaml")

@@ -42,12 +42,6 @@ hl.monitor({
     position = "-1920x180",
     scale    = 1,
 })
-hl.monitor({
-    output = "OBS-VIRTUAL",
-    mode = "5120x1440@60",
-    position = "auto",
-    scale = 1
-})
 
 ---------------------
 ---- MY PROGRAMS ----
