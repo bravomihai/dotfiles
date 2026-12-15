@@ -73,33 +73,74 @@ do
         end, api.nvim_list_bufs())
     end
 
-    function _G.TerminalPanelBar()
-        local entries = {}
-        local current = buf()
-        for i, b in ipairs(sessions()) do
-            local name = vim.fn.fnamemodify(api.nvim_buf_get_name(b), ":t")
-            local label = i .. ": " .. name:gsub("%%", "%%%%")
-            entries[i] = b == current and "[" .. label .. "]" or label
-        end
-        return table.concat(entries, "   ")
-    end
-    api.nvim_create_autocmd({ "BufWinEnter", "TermOpen" }, {
-        group = group,
-        callback = function()
-            if terminal() then
-                vim.wo.winbar = "%{%v:lua.TerminalPanelBar()%}"
-            elseif vim.wo.winbar:find("TerminalPanelBar", 1, true) then
-                vim.wo.winbar = ""
-            end
-        end,
-    })
-
     local function visible(b)
         for _, w in ipairs(api.nvim_tabpage_list_wins(0)) do
             if api.nvim_win_get_config(w).relative == "" and terminal(api.nvim_win_get_buf(w))
                 and (not b or api.nvim_win_get_buf(w) == b) then return w end
         end
     end
+
+    -- A TUI may leave the shell title unchanged. Linux reports the foreground
+    -- process group in field 8 of /proc/<pid>/stat, after the parenthesized name.
+    local function foreground_name(b)
+        local pid = vim.fn.jobpid(vim.bo[b].channel)
+        local stat = vim.fn.readfile("/proc/" .. pid .. "/stat", "", 1)[1]
+        local group_id = stat:match("^%d+ %(.+%) %S+ %S+ %S+ %S+ %S+ (%d+)")
+        if not group_id then return end
+        local name = vim.fn.readfile("/proc/" .. group_id .. "/comm", "", 1)[1]
+        if name and name ~= "" then return vim.fn.strtrans(name) end
+    end
+
+    local refreshing = false
+    local function refresh_names()
+        if not visible() then
+            refreshing = false
+            return
+        end
+        local changed = false
+        for _, b in ipairs(sessions()) do
+            -- A process can exit between the two reads.
+            local ok, name = pcall(foreground_name, b)
+            if not ok then name = nil end
+            if vim.b[b].panel_name ~= name then
+                vim.b[b].panel_name = name
+                changed = true
+            end
+        end
+        if changed then vim.cmd("redrawstatus!") end
+        vim.defer_fn(refresh_names, 500)
+    end
+
+    function _G.TerminalPanelBar()
+        local entries = {}
+        local current = buf()
+        for i, b in ipairs(sessions()) do
+            local name = vim.b[b].panel_name or vim.fn.fnamemodify(api.nvim_buf_get_name(b), ":t")
+            local label = i .. ": " .. name:gsub("%%", "%%%%")
+            if b == current then
+                entries[i] = "%#TerminalPanelActive#[" .. label .. "]%*"
+            else
+                entries[i] = "%#TerminalPanelInactive#" .. label .. "%*"
+            end
+        end
+        return table.concat(entries, "   ")
+    end
+    api.nvim_create_autocmd({ "BufWinEnter", "WinEnter", "TermOpen", "TermEnter" }, {
+        group = group,
+        callback = function()
+            if terminal() then
+                if not refreshing and vim.fn.isdirectory("/proc/self") == 1 then
+                    refreshing = true
+                    vim.schedule(refresh_names)
+                end
+                vim.opt_local.number = false
+                vim.opt_local.relativenumber = false
+                vim.wo.winbar = "%{%v:lua.TerminalPanelBar()%}"
+            elseif vim.wo.winbar:find("TerminalPanelBar", 1, true) then
+                vim.wo.winbar = ""
+            end
+        end,
+    })
 
     -- Keep split geometry separate from the list of live sessions.
     local function snapshot(node, windows)
@@ -596,6 +637,10 @@ hl("CursorLineNr", { fg = "#FE4D4D" })
 hl("CursorLine",   { bg = "#222222" })
 hl("Cursor",       { fg = "#000000", bg = "#E5E5E5" })
 hl("Visual",       { bg = "#38465B" })
+
+-- Terminal panel
+hl("TerminalPanelActive",   { fg = "#FE4D4D", bold = true })
+hl("TerminalPanelInactive", { fg = "#FF8A7A" })
 
 -- Completion menu
 hl("Pmenu",         { fg = "#D4D4D4", bg = "#292929" })
