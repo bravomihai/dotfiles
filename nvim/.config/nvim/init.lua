@@ -270,8 +270,7 @@ do
     end
     vim.keymap.set("t", "<Esc>", [[<C-\><C-n>]], { desc = "Exit terminal mode" })
     map("<C-`>", "Toggle terminal panel", toggle, nav)
-    map("<C-S-`>", "New terminal", new_terminal, nav)
-    map("<C-~>", "New terminal tilde", new_terminal, nav)
+    map("<M-CR>", "New terminal", new_terminal, nav)
 
     map("<M-j><M-b>", "Jump back", function() vim.cmd.normal({ vim.keycode("<C-o>"), bang = true }) end, nav)
     map("<M-j><M-f>", "Jump forward", function() vim.cmd.normal({ vim.keycode("<C-i>"), bang = true }) end, nav)
