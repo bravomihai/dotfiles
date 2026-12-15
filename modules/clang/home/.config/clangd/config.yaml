@@ -1,0 +1,6 @@
+# Clangd configuration
+
+Completion:
+    ArgumentLists: Delimiters
+
+# Additional configuration

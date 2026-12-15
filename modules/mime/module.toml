@@ -1,0 +1,4 @@
+name = "Brave and ChatGPT associations"
+category = "Apps"
+packages = []
+dependencies = ["brave", "chatgpt"]

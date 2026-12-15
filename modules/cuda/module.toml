@@ -1,0 +1,3 @@
+name = "CUDA toolkit"
+category = "Development"
+packages = ["cuda"]

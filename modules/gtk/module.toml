@@ -1,0 +1,3 @@
+name = "GTK dark theme"
+category = "Desktop"
+packages = ["gnome-themes-extra"]

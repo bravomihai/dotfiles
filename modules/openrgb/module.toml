@@ -1,0 +1,4 @@
+name = "Early RGB boot files (manual activation)"
+category = "System"
+packages = ["openrgb", "i2c-tools"]
+variants = ["desktop"]

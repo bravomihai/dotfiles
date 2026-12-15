@@ -1,0 +1,3 @@
+name = "Hyprlock"
+category = "Desktop"
+packages = ["hyprlock"]

@@ -1,0 +1,3 @@
+name = "TeX Live"
+category = "Development"
+packages = ["texlive-binextra", "texlive-fontsextra", "texlive-fontsrecommended", "texlive-latexextra"]

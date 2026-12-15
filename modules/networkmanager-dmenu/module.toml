@@ -1,0 +1,4 @@
+name = "Network menu"
+category = "Desktop"
+packages = ["networkmanager", "networkmanager-dmenu", "nm-connection-editor"]
+dependencies = ["rofi", "kitty"]

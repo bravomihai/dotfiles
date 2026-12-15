@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import menu
+from catalog import ROOT, catalog, read, reasons, resolve
+from apply import (changes, deploy_home, deploy_system, detach, guard, inactive,
+                   link_matches, output, present, run, system_changes)
+
+
+def selection_for(previous, variant):
+    if previous.get("variant") == variant:
+        return previous
+    return previous.get("others", {}).get(variant, {})
+
+
+def replay_options(saved):
+    def choose(key, specs, defaults):
+        return [k for k in specs if k in saved.get(key, defaults)]
+    return choose
+
+
+def remember(home, roots, plan, previous, profile, preferences=None):
+    path = guard(home, Path(".local/state/dotfiles/selection.json"))
+    if path.is_symlink():
+        raise ValueError(f"Unexpected symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    others = dict(previous.get("others", {}))
+    if previous and previous["variant"] != plan.variant:
+        others[previous["variant"]] = {k: v for k, v in previous.items() if k != "others"}
+    others.pop(plan.variant, None)
+    data = {"version": 3, "variant": plan.variant, "profile": profile, "roots": roots,
+            "options": plan.modules, "others": others}
+    data["preferences"] = {k: v for k, v in (preferences or {}).items()
+                           if k in plan.modules and set(v) != set(plan.modules[k])}
+    if data == previous:
+        return
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        json.dump(data, stream, indent=2)
+        stream.write("\n")
+    os.replace(stream.name, path)
+
+
+def main():
+    items = catalog()
+    profiles = {p.stem: read(p, {"variant", "modules"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
+    parser = argparse.ArgumentParser(description="Personal Arch Linux dotfiles. No arguments opens the profile menu.")
+    parser.add_argument("modules", nargs="*", help="module names, with all default features")
+    parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
+    parser.add_argument("--profile", choices=profiles, help="interactive installation preset")
+    parser.add_argument("--variant", choices=["desktop","laptop","generic"])
+    parser.add_argument("--configs-only", action="store_true", help="home files only, no packages or system changes")
+    parser.add_argument("--dry-run", action="store_true", help="preview without applying")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true")
+    mode.add_argument("--sync", action="store_true", help="refresh saved home files, optionally only named modules")
+    mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
+    mode.add_argument("--remove", action="store_true", help="detach selected home links only")
+    args = parser.parse_intermixed_args()
+    if args.sync:
+        if args.interactive or args.variant or args.profile:
+            parser.error("--sync uses the saved selection and variant. Omit -i, --variant and --profile.")
+        args.configs_only = True
+    if args.list:
+        for key, spec in items.items():
+            print(f"{key:24} {spec['name']}")
+        return
+    if args.remove and args.interactive:
+        parser.error("--remove uses its own confirmation")
+    if args.remove and (args.profile or not args.modules):
+        parser.error("--remove needs explicit module names")
+    if args.profile and args.variant:
+        parser.error("choose --profile or --variant")
+    home = Path.home().resolve()
+    state = home / ".local/state/dotfiles/selection.json"
+    previous = json.loads(state.read_text()) if state.is_file() else {}
+    # Older plans recorded [] for a fixed, fully enabled Waybar.
+    if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
+        del previous["options"]["waybar"]
+    nav = menu.Navigation()
+    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav))
+
+
+def configure(args, items, profiles, parser, home, state, previous, nav):
+    profile = args.profile
+    scope = set(args.modules) if args.sync and args.modules else None
+    replay = args.sync or (args.check and not profile and not args.modules)
+    if replay:
+        if not previous:
+            parser.error("No saved selection. Apply a profile or module first.")
+        if scope:
+            unknown = scope.difference(previous["options"])
+            if unknown:
+                parser.error("Not in saved selection: " + ", ".join(sorted(unknown)))
+    if not replay and not profile and not args.modules:
+        if args.check:
+            parser.error("specify modules or --profile for noninteractive inspection")
+        last = previous.get("profile") or previous.get("variant")
+        profile = nav.select(
+            "Profile", {name: name for name in profiles}, [last] if last in profiles else [], single=True)[0]
+    nav.scope = profile
+    preset = profiles.get(profile, {})
+    variant = preset.get("variant", args.variant or previous.get("variant", "generic"))
+    if variant not in ("desktop","laptop","generic"):
+        parser.error("invalid profile variant")
+    interactive = args.interactive or (profile and not args.check and (not args.dry_run or not args.profile))
+    saved = selection_for(previous, variant)
+    nav.saved = {**saved.get("options", {}), **saved.get("preferences", {})}
+    nav.preferences = {}
+    initial = preset.get("modules", [])
+    if profile and interactive and saved.get("profile", profile) == profile:
+        initial = saved.get("roots", initial)
+    roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
+    chooser = None
+    if interactive:
+        labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
+                  if variant in v.get("variants", [variant])}
+        if set(roots) - labels.keys():
+            parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
+        if menu.terminal():
+            roots, chooser = nav.modules(items, variant, list(labels) if profile else roots, roots)
+        else:
+            nav.graph = lambda selected: resolve(items, selected, variant, nav.saved_options, graph_only=True)
+            if profile:
+                roots = nav.select("Top-level modules", labels, roots, modules=True)
+            nav.roots = roots
+            chooser = nav.options
+    if not roots:
+        raise SystemExit("No modules selected.")
+    if replay:
+        chooser = replay_options(previous["options"])
+    plan = resolve(items, roots, variant, chooser, file_scope=scope)
+    if scope and scope.difference(plan.modules):
+        parser.error("Requested module is no longer active in this checkout.")
+    if not args.remove:
+        roots = plan.independent(roots)
+
+    def save_selection():
+        if args.sync or args.dry_run or args.check:
+            return
+        preferences = {**saved.get("preferences", {}), **plan.modules, **nav.preferences}
+        if not profile and saved:
+            # Editing a module inside a profile must retain unrelated roots.
+            combined = list(dict.fromkeys(saved["roots"] + roots))
+            merged = resolve(items, combined, variant,
+                             replay_options({**nav.saved, **plan.modules}), graph_only=True)
+            remember(home, merged.independent(combined), merged, previous, saved.get("profile"), preferences)
+        else:
+            remember(home, roots, plan, previous, profile, preferences)
+
+    summary = [f"Variant: {variant}"]
+
+    def report(*parts):
+        summary.append(" ".join(str(part) for part in parts if part))
+
+
+    if args.sync:
+        report("Sync:", ", ".join(sorted(scope)) if scope else "all saved home files")
+    for key, selected in plan.modules.items():
+        if scope and key not in scope:
+            continue
+        marker = "[x]" if key in roots else "[+]"
+        reason = reasons(plan, key)
+        report(f"  {marker} {key}", ", ".join(selected), "← " + reason if reason else "")
+    if args.remove:
+        remaining = [k for k in previous.get("roots", []) if k not in roots]
+        if remaining:
+            required = resolve(items, remaining, previous["variant"], replay_options(previous["options"]))
+            shared = set(roots).intersection(required.modules)
+            if shared:
+                raise ValueError(f"Still required by the last selection: {sorted(shared)}")
+        # Dependencies shared by other applications stay installed.
+        plan.links = {r: pair for r, pair in plan.links.items()
+                      if pair[1].relative_to(ROOT / "modules").parts[0] in roots}
+        links = [r for r,(s,_) in plan.links.items() if link_matches(guard(home,r),s)]
+        print("Detach only:", *links, sep="\n  ")
+        if links and not args.dry_run and input("Detach these links? [y/N] ").lower() == "y":
+            detach(plan, home)
+            if previous and set(roots).intersection(previous["roots"]):
+                if remaining:
+                    remember(home, remaining, required, previous, previous.get("profile"), previous.get("preferences"))
+                elif not state.is_symlink():
+                    state.unlink()
+        return
+    todo = changes(plan, home)
+    conflicts = [r for r in todo if present(home/r)]
+    missing, aur, system, services = set(), set(), {}, set()
+    if not args.configs_only:
+        installed = set(output("pacman", "-Qq"))
+        missing = plan.packages - installed
+        aur = plan.aur - installed
+        system = system_changes(plan)
+        services = inactive(plan.services)
+    elif plan.links and not shutil.which("stow"):
+        raise ValueError("GNU Stow is required for --configs-only")
+    if args.configs_only:
+        report("Home only. Skipping package and system checks.")
+    report("Missing packages:", *sorted(missing))
+    report("Missing AUR:", *sorted(aur))
+    report(f"Home changes: {len(todo)}")
+    for rel in todo:
+        report("  backup + replace" if rel in conflicts else "  create", rel)
+    report("System files:", *system)
+    report("Enable/start:", *sorted(services))
+    if "openrgb" in plan.modules and not args.configs_only:
+        report("OpenRGB: boot activation and private RGB data remain manual. See README.")
+    pending = bool(missing or aur or system or services or todo)
+    print(*summary, sep="\n")
+    if not pending:
+        if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
+            raise SystemExit("Cancelled.")
+        save_selection()
+        print("Already up to date.")
+        return
+    if args.check:
+        return 1
+    if args.dry_run:
+        return
+    if os.geteuid() == 0:
+        raise ValueError("Run as your regular user")
+    if interactive or conflicts or system or services or missing or aur:
+        if not menu.confirm(bool(nav.index)):
+            raise SystemExit("Cancelled.")
+    if aur and not shutil.which("yay"):
+        raise ValueError("Install yay first or deselect AUR modules")
+    if missing:
+        run("sudo", "pacman", "-S", "--needed", *sorted(missing))
+    if aur:
+        run("yay", "-S", "--needed", *sorted(aur))
+    deploy_home(plan, home)
+    deploy_system(system, services)
+    if services and inactive(services):
+        raise ValueError("Check systemd service status")
+    save_selection()
+    print("Done. No session reload requested.")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Cancelled.")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Error: {error}")

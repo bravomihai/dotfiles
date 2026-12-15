@@ -1,0 +1,4 @@
+name = "1Password"
+category = "Apps"
+packages = []
+aur = ["1password"]

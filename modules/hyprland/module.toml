@@ -1,0 +1,50 @@
+name = "Hyprland"
+category = "Desktop"
+packages = ["hyprland", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "xorg-xwayland", "swaybg"]
+settings = ".config/hypr/dotfiles_options.lua"
+
+[options.terminal]
+name = "Kitty terminal shortcut"
+modules = ["kitty"]
+
+[options.launcher]
+name = "Rofi launcher shortcuts"
+modules = ["rofi"]
+
+[options.bar]
+name = "Waybar"
+modules = ["waybar"]
+
+[options.filemanager]
+name = "Dolphin"
+packages = ["dolphin"]
+
+[options.lock]
+name = "Idle and lock"
+modules = ["hypridle"]
+
+[options.notifications]
+name = "Mako"
+modules = ["mako"]
+
+[options.clipboard]
+name = "Clipboard history"
+packages = ["wl-clipboard", "cliphist"]
+modules = ["rofi"]
+
+[options.screenshots]
+name = "Screenshots"
+packages = ["grim", "slurp", "wl-clipboard"]
+
+[options.emoji]
+name = "Emoji picker"
+packages = ["rofimoji", "noto-fonts-emoji", "wl-clipboard"]
+modules = ["rofi"]
+
+[options.media]
+name = "Audio and media"
+packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber"]
+
+[options.qt]
+name = "Qt styling"
+modules = ["qt"]

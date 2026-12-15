@@ -1,0 +1,24 @@
+name = "Neovim"
+category = "Development"
+packages = ["neovim", "git", "ripgrep", "tree-sitter-cli"]
+settings = ".config/nvim/dotfiles_options.lua"
+
+[options.python]
+name = "Python LSP"
+packages = ["pyright"]
+
+[options.typescript]
+name = "TypeScript LSP and npm lint"
+packages = ["typescript-language-server", "typescript", "npm"]
+
+[options.cpp]
+name = "C/C++ LSP and formatting"
+modules = ["clang"]
+
+[options.arduino]
+name = "Arduino LSP"
+packages = ["arduino-cli", "arduino-language-server", "clang"]
+
+[options.clipboard]
+name = "Wayland clipboard"
+packages = ["wl-clipboard"]
