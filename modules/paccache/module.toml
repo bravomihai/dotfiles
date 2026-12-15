@@ -1,0 +1,4 @@
+name = "Weekly package cache cleanup"
+category = "System"
+packages = ["pacman-contrib"]
+services = ["paccache.timer"]

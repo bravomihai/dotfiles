@@ -1,0 +1,10 @@
+build() {
+    add_file /etc/systemd/system/openrgb-early.service
+    add_file /etc/openrgb/Configuration.json
+    add_file /etc/openrgb/profiles/industrial-minimalist.json
+    add_file /etc/openrgb/OpenRGB.json
+}
+
+help() {
+    echo "Include the early OpenRGB service and its lighting profile."
+}

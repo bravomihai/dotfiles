@@ -1,0 +1,267 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "installer"))
+from catalog import catalog, resolve
+from apply import deploy_home
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.env = dict(os.environ, HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config")
+
+    def cli(self, *args, answers="", status=0):
+        proc = subprocess.run([ROOT/"install.sh", *args], env=self.env, cwd=self.home,
+                              input=answers, capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, status, proc.stdout + proc.stderr)
+        return proc.stdout + proc.stderr
+
+    def test_isolated_module(self):
+        self.cli("kitty", "--configs-only")
+        self.assertTrue((self.home/".config/kitty/kitty.conf").is_symlink())
+        self.assertFalse((self.home/".config/hypr").exists())
+        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+
+    def test_duplicate_dependency(self):
+        plan = resolve(catalog(), ["waybar", "rofi", "hyprland"], "desktop")
+        self.assertIn("rofi", plan.packages)
+        self.assertIn("kitty", plan.modules)
+        self.assertEqual(list(plan.modules).count("rofi"), 1)
+
+    def test_restore_hidden_menu_on_parent_reactivation(self):
+        self.cli("waybar", "-i", "--configs-only", answers="6\n\ny\n")
+        output = self.cli("waybar", "-i", "--configs-only", "--dry-run", answers="6\n\n")
+        self.assertIn("[+] networkmanager-dmenu", output)
+
+    def test_sync_scope_and_full_restore(self):
+        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
+        state = self.home/".local/state/dotfiles/selection.json"
+        saved = state.read_bytes()
+        layout = self.home/".config/waybar/layout.jsonc"
+        content = layout.read_bytes()
+        kitty = self.home/".config/kitty/kitty.conf"
+        bash = self.home/".bashrc"
+        for path in (layout, kitty, bash):
+            path.unlink()
+        preview = self.cli("--sync", "waybar", "--dry-run")
+        self.assertIn("layout.jsonc", preview)
+        self.assertNotIn("kitty.conf", preview)
+        self.assertFalse(layout.exists())
+        self.cli("--sync", "waybar")
+        self.assertEqual(layout.read_bytes(), content)
+        self.assertFalse(kitty.exists() or bash.exists())
+        self.cli("--sync", "kitty", "waybar")
+        self.assertTrue(kitty.is_symlink())
+        self.assertFalse(bash.exists())
+        self.cli("--sync")
+        self.assertTrue(bash.is_symlink())
+        self.assertEqual(state.read_bytes(), saved)
+        self.assertIn("Already up to date", self.cli("--sync"))
+
+    def test_sync_rejects_unsaved_and_conflicting_args(self):
+        self.assertIn("No saved selection", self.cli("--sync", status=2))
+        self.cli("kitty", "--configs-only")
+        self.assertIn("Not in saved selection", self.cli("--sync", "nvim", status=2))
+        for args in [("-i",), ("--profile", "desktop"), ("--variant", "desktop"), ("--check",)]:
+            self.cli("--sync", *args, status=2)
+
+    def test_sync_protects_manual_edits(self):
+        self.cli("nvim", "--configs-only")
+        path = self.home/".config/nvim/dotfiles_options.lua"
+        old = path.read_bytes()
+        path.write_text("custom")
+        self.cli("--sync", "nvim", answers="n\n", status=1)
+        self.assertEqual(path.read_text(), "custom")
+        self.cli("--sync", "nvim", answers="y\n")
+        self.assertEqual(path.read_bytes(), old)
+        self.assertEqual(next(self.home.glob(".local/state/dotfiles/backups/*/.config/nvim/dotfiles_options.lua")).read_text(), "custom")
+
+    def test_restore_profiles_and_module_edit(self):
+        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("waybar", "-i", "--configs-only", answers="n\n6\n\ny\n")
+        state = self.home/".local/state/dotfiles/selection.json"
+        data = json.loads(state.read_text())
+        self.assertEqual(data["options"]["waybar"], ["network"])
+        self.assertIn("hyprland", data["roots"])
+        self.assertNotIn("waybar", data["roots"])
+        self.assertIn("nvim", data["roots"])
+        self.assertNotIn("networkmanager-dmenu", data["options"])
+        self.cli("--profile", "desktop", "--configs-only", answers="\n\n\n\ny\n")
+        prior = state.read_bytes()
+        output = self.cli("--profile", "laptop", "-i", "--dry-run", "--configs-only", answers="\n\n\n\n")
+        self.assertIn("[+] waybar network ←", output)
+        self.assertNotIn("[+] networkmanager-dmenu", output)
+        self.assertEqual(state.read_bytes(), prior)
+
+    def test_restore_profile_roots_even_without_file_changes(self):
+        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "laptop", "--configs-only", answers="2\n\n\n\n\ny\n")
+        state = self.home/".local/state/dotfiles/selection.json"
+        data = json.loads(state.read_text())
+        self.assertNotIn("bash", data["roots"])
+        output = self.cli("--dry-run", "--configs-only", answers="\n\n\n\n\n")
+        self.assertNotIn("[x] bash\n", output)
+        self.assertIn("Variant: laptop", output)
+
+    def test_cycle(self):
+        specs = {"one": {"dependencies": ["two"]}, "two": {"dependencies": ["one"]}}
+        with self.assertRaisesRegex(ValueError, "one -> two -> one"):
+            resolve(specs, ["one"], "generic")
+
+    def test_dry_run_does_not_write(self):
+        self.cli("--profile", "laptop", "--configs-only", "--dry-run")
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_cancel(self):
+        self.cli("nvim", "-i", "--configs-only", answers="\nn\n", status=1)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_single_feature(self):
+        self.cli("nvim", "-i", "--configs-only", answers="n\n1\n\ny\n")
+        settings = (self.home/".config/nvim/dotfiles_options.lua").read_text()
+        self.assertIn('["python"] = true', settings)
+        self.assertIn('["cpp"] = false', settings)
+        self.assertFalse((self.home/".clang-format").exists())
+        self.cli("--check", "--configs-only")
+
+    def test_backup_reapply_and_detach(self):
+        rc = self.home/".bashrc"
+        rc.write_text("custom")
+        self.cli("bash", "--configs-only", answers="y\n")
+        self.assertTrue(rc.is_symlink())
+        self.cli("bash", "--configs-only")
+        self.assertEqual([x.read_text() for x in self.home.glob(".local/state/dotfiles/backups/*/.bashrc")], ["custom"])
+        rc.unlink()
+        rc.write_text("new settings")
+        self.cli("--remove", "bash", answers="y\n")
+        self.assertEqual(rc.read_text(), "new settings")
+        self.assertFalse((self.home/".bash_profile").is_symlink())
+
+    def test_stow_failure_restores_previous_files(self):
+        old = self.home/".bashrc"
+        old.write_text("preserve")
+        with patch("apply.run", side_effect=OSError("test failure")):
+            with self.assertRaises(OSError):
+                deploy_home(resolve(catalog(), ["bash"], "generic"), self.home)
+        self.assertEqual(old.read_text(), "preserve")
+
+    def test_no_indirect_writes(self):
+        (self.home/".config").symlink_to(self.home)
+        self.assertIn("indirect", self.cli("kitty", "--configs-only", status=1))
+
+    def test_desktop_only(self):
+        self.assertIn("unavailable", self.cli("openrgb", "--variant", "laptop", "--dry-run", status=1))
+
+    def test_system_manifest(self):
+        plan = resolve(catalog(), ["paccache"], "generic")
+        self.assertEqual(plan.services, {"paccache.timer"})
+        self.assertIn("pacman-contrib", plan.packages)
+        policy = next(iter(plan.system.values())).read_text()
+        self.assertIn("-rk1 cuda chatgpt-bin", policy)
+        self.assertIn("-rk2 -i cuda,chatgpt-bin", policy)
+
+    def verify_hypr(self):
+        if shutil.which("Hyprland"):
+            config = self.home/".config/hypr/hyprland.lua"
+            p = subprocess.run(["Hyprland", "--verify-config", "-c", config], cwd=self.home,
+                               env=dict(self.env, XDG_RUNTIME_DIR=str(self.home)),
+                               text=True, capture_output=True, timeout=15)
+            self.assertIn("config ok", p.stdout + p.stderr)
+
+    def test_profiles(self):
+        for variant in ["generic", "laptop", "desktop"]:
+            with self.subTest(variant=variant):
+                self.cli("--profile", variant, "--configs-only", answers="\n\n\n\ny\n")
+                self.cli("--check", "--configs-only")
+                self.verify_hypr()
+                bar = json.loads((self.home/".config/waybar/layout.jsonc").read_text())
+                self.assertEqual("battery" in bar["modules-right"], variant == "laptop")
+                self.assertEqual("custom/gpu" in bar["modules-right"], variant == "desktop")
+                self.assertFalse(any(f.is_symlink() and not f.exists() for f in self.home.rglob("*")))
+
+    def test_no_arguments(self):
+        self.cli(answers="q\n", status=1)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_minimal(self):
+        self.cli("hyprland", "-i", "--configs-only", answers="n\n\ny\n")
+        self.assertFalse((self.home/".config/waybar").exists())
+        self.verify_hypr()
+
+    def test_waybar_indicator_only_and_replay(self):
+        self.cli("waybar", "-i", "--configs-only", answers="n\n6\n\ny\n")
+        bar = json.loads((self.home/".config/waybar/layout.jsonc").read_text())
+        self.assertEqual(bar["modules-right"], ["network"])
+        self.assertNotIn("on-click", bar["network"])
+        self.assertNotIn("pulseaudio", bar)
+        self.assertFalse((self.home/".config/rofi").exists())
+        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+
+    def test_waybar_no_actions(self):
+        plan = resolve(catalog(), ["waybar"], "laptop", lambda *_: ["network", "audio"])
+        self.assertEqual(set(plan.modules), {"waybar"})
+        self.assertFalse(plan.packages & {"pavucontrol", "wireplumber", "procps-ng",
+                                         "brightnessctl", "networkmanager-dmenu", "kitty", "rofi"})
+        bar = json.loads(plan.generated[Path(".config/waybar/layout.jsonc")])
+        self.assertNotIn("on-click", bar["network"])
+        self.assertNotIn("on-click", bar["pulseaudio"])
+        self.assertNotIn("on-click-right", bar["pulseaudio"])
+        self.assertEqual(bar["pulseaudio"]["on-scroll-up"], "true")
+        self.assertEqual(bar["pulseaudio"]["on-scroll-down"], "true")
+
+    def test_waybar_parent_filters_children(self):
+        plan = resolve(catalog(), ["waybar"], "desktop",
+                       lambda _, specs, defaults: set(defaults) - {"network", "audio"})
+        self.assertEqual(set(plan.modules), {"waybar"})
+        self.assertFalse(any("." in key for key in plan.modules["waybar"]))
+        bar = json.loads(plan.generated[Path(".config/waybar/layout.jsonc")])
+        self.assertEqual(bar["modules-right"], ["cpu", "memory", "custom/gpu", "tray"])
+
+    def test_legacy_waybar_selection(self):
+        self.cli("waybar", "--configs-only")
+        state = self.home/".local/state/dotfiles/selection.json"
+        old = json.loads(state.read_text())
+        old.pop("version")
+        old["options"]["waybar"] = []
+        state.write_text(json.dumps(old))
+        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+        self.assertIn("Still required", self.cli("--remove", "rofi", status=1))
+
+    def test_dependency_removal_guard(self):
+        self.cli("waybar", "--configs-only")
+        self.assertIn("Still required", self.cli("--remove", "rofi", status=1))
+        self.assertTrue((self.home/".config/rofi/config.rasi").is_symlink())
+
+    def test_old_stow_link(self):
+        previous = self.home/"old-repo/bashrc"
+        previous.parent.mkdir()
+        previous.write_text("original")
+        rc = self.home/".bashrc"
+        rc.symlink_to("../" + self.home.name + "/old-repo/bashrc")
+        self.cli("bash", "--configs-only", answers="y\n")
+        saved = next(self.home.glob(".local/state/dotfiles/backups/*/.bashrc"))
+        self.assertTrue(saved.samefile(previous))
+        self.assertEqual(previous.read_text(), "original")
+        self.assertTrue(rc.samefile(ROOT/"modules/bash/home/.bashrc"))
+
+    def test_single_module_does_not_install_registry(self):
+        plan = resolve(catalog(), ["nvim"], "generic")
+        self.assertIn("pyright", plan.packages)
+        self.assertNotIn("waybar", plan.packages)
+        self.assertFalse(plan.system or plan.services or plan.aur)
+
+    def test_menu_default_profile(self):
+        self.cli("--configs-only", answers="3\n\n\n\n\ny\n")
+        self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
+        self.assertFalse((self.home/".local/share/applications/discord.desktop").exists())

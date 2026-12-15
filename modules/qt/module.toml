@@ -1,0 +1,3 @@
+name = "Qt dark theme"
+category = "Desktop"
+packages = ["qt6ct"]

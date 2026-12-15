@@ -1,0 +1,227 @@
+"""One interactive projection of the same dependency graph used by install."""
+import curses
+from dataclasses import dataclass
+
+from catalog import resolve, reasons, options_for
+
+
+@dataclass(frozen=True)
+class Row:
+    path: tuple
+    prefix: str
+    module: str
+    option: str | None
+    children: bool
+
+
+class Scrollable:
+    def viewport(self, rows):
+        self.top = max(0, min(self.top, self.cursor, len(self.keys) - rows))
+        self.top = max(self.top, self.cursor - rows + 1)
+        return range(self.top, min(self.top + rows, len(self.keys)))
+
+    def move(self, key, rows):
+        if key in (curses.KEY_UP, ord("k")):
+            self.cursor = (self.cursor - 1) % len(self.keys)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            self.cursor = (self.cursor + 1) % len(self.keys)
+        elif key == curses.KEY_PPAGE:
+            self.cursor = max(0, self.cursor - rows)
+        elif key == curses.KEY_NPAGE:
+            self.cursor = min(len(self.keys) - 1, self.cursor + rows)
+        elif key == curses.KEY_HOME:
+            self.cursor = 0
+        elif key == curses.KEY_END:
+            self.cursor = len(self.keys) - 1
+
+
+class ModuleTree(Scrollable):
+    def __init__(self, items, variant, available, defaults, saved=None):
+        self.items = {k: {**v, "options": options_for(v, variant)} for k, v in items.items()}
+        self.variant = variant
+        self.available = list(available)
+        self.chosen = set(defaults)
+        self.features = {
+            k: {name for name, spec in item.get("options", {}).items() if spec.get("default", True)}
+            for k, item in self.items.items()
+        }
+        for key, names in (saved or {}).items():
+            if key in self.items:
+                self.features[key] = set(names).intersection(self.items[key]["options"])
+        self.open = set()
+        self.cursor = self.top = 0
+        self.rows = []
+        self.refresh()
+
+    def options(self, module, specs, defaults):
+        return [key for key in specs if key in self.features[module]]
+
+    def refresh(self):
+        requested = [k for k in self.available if k in self.chosen]
+        self.plan = resolve(self.items, requested, self.variant, self.options, graph_only=True)
+        # Discard redundant selections now, so disabling the last requester
+        # releases its dependency even when it was previously selected alone.
+        self.roots = self.plan.independent(requested)
+        self.chosen = set(self.roots)
+        self.edges = {}
+        for child, parents in self.plan.required_by.items():
+            for parent, options in parents.items():
+                for option in options:
+                    self.edges.setdefault((parent, option), []).append(child)
+        self.rebuild()
+
+    def rebuild(self):
+        # Paths identify occurrences. Choices belong to the module, so two
+        # branches sharing a dependency always agree on its configuration.
+        focus = self.rows[self.cursor].path if self.rows else ()
+        self.rows = []
+
+        def append(path, module, option=None, prefix="", indent=""):
+            # Keep the parent feature as the toggle. A single target supplies
+            # its children directly, including its own editable options.
+            deps = self.edges.get((module, option), ())
+            owner = module if option is None else None
+            if option is not None and len(deps) == 1:
+                owner = deps[0]
+                deps = self.edges.get((owner, None), ())
+            children = []
+            if option and option in self.features[module]:
+                children.extend((module, opt) for opt in self.items[module]["options"]
+                                if opt.rpartition(".")[0] == option)
+            if owner is not None:
+                children.extend((owner, opt) for opt in self.items[owner]["options"] if "." not in opt)
+            children.extend((dep, None) for dep in deps)
+            self.rows.append(Row(path, prefix, module, option, bool(children)))
+            if path not in self.open:
+                return
+            for i, (child, opt) in enumerate(children):
+                last = i == len(children) - 1
+                suffix = "." + opt if opt else child
+                append(path + (suffix,), child, opt, indent + ("└─ " if last else "├─ "),
+                       indent + ("   " if last else "│  "))
+
+        # Keep the catalog intact. Shared dependencies live under each
+        # requesting branch and return in catalog order when released.
+        for key in self.available:
+            if key not in self.plan.required_by:
+                append((key,), key)
+        indices = {r.path: i for i, r in enumerate(self.rows)}
+        while focus and focus not in indices:
+            focus = focus[:-1]
+        self.cursor = indices.get(focus, min(self.cursor, len(self.rows) - 1))
+        self.keys = list(range(len(self.rows)))
+
+    def describe(self, i):
+        row = self.rows[i]
+        key, opt = row.module, row.option
+        item = self.items[key]
+        arrow = ("▾" if row.path in self.open else "▸") if row.children else " "
+        role = "normal"
+        if opt is None:
+            why = reasons(self.plan, key)
+            if key in self.chosen:
+                mark = "[x]"
+            elif why:
+                mark, role = "[+]", "accent"
+            else:
+                mark = "[ ]"
+            name = item["name"]
+            if len(row.path) == 1:
+                name = f"{item.get('category', 'Other')} / {name}"
+            elif key != name.lower():
+                name += f"  · {key}"
+        else:
+            spec = item["options"][opt]
+            active = opt in self.features[key]
+            mark = "[x]" if active else "[ ]"
+            name = spec.get("name", opt)
+            targets = self.edges.get((key, opt), ())
+            if len(targets) == 1:
+                target = targets[0]
+                if target not in name.lower() and self.items[target]["name"].lower() != name.lower():
+                    name += f"  · {target}"
+            if key not in self.plan.modules:
+                role = "muted"
+                name += "  · preset only"
+            elif not active:
+                kept = [d for d in spec.get("modules", [])
+                        if d in self.plan.modules and d.casefold() != name.casefold()
+                        and self.items[d]["name"].casefold() != name.casefold()]
+                if kept:
+                    name += "  · still included: " + ", ".join(kept)
+        return f"{row.prefix}{arrow} {mark} {name}", role
+
+    def automatic(self, row):
+        return row.option is None and row.module in self.plan.modules and row.module not in self.chosen
+
+    def hint(self):
+        row = self.rows[self.cursor]
+        key, opt = row.module, row.option
+        if opt:
+            spec = self.items[key]["options"][opt]
+            if opt not in self.features[key]:
+                kept = [d for d in spec.get("modules", []) if d in self.plan.modules]
+                if kept:
+                    return f"{key}.{opt} off · " + ", ".join(
+                        f"{d} via {reasons(self.plan, d) or 'standalone selection'}" for d in kept)
+            deps = spec.get("modules", []) + spec.get("packages", []) + spec.get("aur", [])
+            return f"{key}.{opt}  →  " + (", ".join(deps) or spec.get("name", opt))
+        why = reasons(self.plan, key)
+        if why:
+            if self.automatic(row):
+                return f"{key} required by {why} · change parent feature"
+            return f"{key} required by {why}"
+        return key + "  ·  " + ", ".join(self.items[key].get("packages", []))
+
+    def handle(self, key, rows):
+        row = self.rows[self.cursor]
+        if key in (curses.KEY_RIGHT, ord("l"), ord("t")):
+            if row.children and row.path not in self.open:
+                self.open.add(row.path)
+                self.rebuild()
+                # Show newly opened children even at the bottom of a small terminal.
+                end = self.cursor + 1
+                while end < min(len(self.rows), self.cursor + rows) and self.rows[end].path[:-1] == row.path:
+                    end += 1
+                self.top = max(self.top, end - rows)
+            elif row.children and key != ord("t"):
+                self.cursor += 1
+            elif row.children:
+                self.open.remove(row.path)
+                self.rebuild()
+        elif key in (curses.KEY_LEFT, ord("h")):
+            if row.path in self.open and row.children:
+                self.open.remove(row.path)
+                self.rebuild()
+            elif len(row.path) > 1:
+                self.cursor = next(i for i, r in enumerate(self.rows) if r.path == row.path[:-1])
+        elif key in (32, ord("a"), ord("n")):
+            if row.option:
+                selection = self.features[row.module]
+                parent = row.option.rpartition(".")[0]
+                keys = [opt for opt in self.items[row.module]["options"]
+                        if opt.rpartition(".")[0] == parent]
+                choice = row.option
+            else:
+                if key == 32 and self.automatic(row):
+                    return
+                if len(row.path) > 1 and key != 32:
+                    return
+                selection, keys, choice = self.chosen, self.available, row.module
+                if choice not in keys:
+                    return  # CLI scoped to specific roots
+            if key == 32:
+                selection.symmetric_difference_update([choice])
+            elif key == ord("a"):
+                if row.option:
+                    selection.update(keys)
+                else:
+                    selection.update(k for k in keys if k not in self.plan.modules)
+            else:
+                selection.difference_update(keys)
+            self.refresh()
+        elif key in (10, 13, curses.KEY_ENTER):
+            if self.roots:
+                return self.roots
+        else:
+            self.move(key, rows)

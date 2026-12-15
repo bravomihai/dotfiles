@@ -1,0 +1,37 @@
+@theme "default"
+
+window {
+    background-color: #101012;
+    border: 0px;
+    border-radius: 14px;
+    padding: 8px;
+}
+
+listview {
+    border: 0px;
+    spacing: 3px;
+}
+
+element {
+    padding: 6px 10px;
+    border-radius: 8px;
+}
+
+element normal.normal, element alternate.normal {
+    background-color: transparent;
+    text-color: #efeff3;
+}
+
+element normal.active, element alternate.active {
+    background-color: transparent;
+    text-color: #b8c5ed;
+}
+
+element selected.normal, element selected.active {
+    background-color: #414247;
+    text-color: #efeff3;
+}
+
+entry, prompt, textbox {
+    text-color: #efeff3;
+}

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -gt 0 ]; then
+    exec /usr/bin/chatgpt "$@"
+fi
+
+lock=$(readlink "${XDG_CONFIG_HOME:-$HOME/.config}/Codex/SingletonLock" 2>/dev/null || true)
+pid=${lock##*-}
+
+if [ -n "$pid" ] && hyprctl -j clients | jq -e --arg pid "$pid" '
+    any(.[]; (.pid | tostring) == $pid and (.class | ascii_downcase) == "chatgpt")
+' >/dev/null; then
+    exec hyprctl dispatch "hl.dsp.send_shortcut({mods='CTRL SHIFT', key='F9', window='pid:$pid'})"
+fi
+
+exec /usr/bin/chatgpt

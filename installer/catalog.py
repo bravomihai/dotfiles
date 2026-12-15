@@ -1,0 +1,205 @@
+"""Read declarative manifests. Resolution never runs shell commands."""
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = r"[a-z0-9][a-z0-9_-]*"
+LISTS = {"packages", "aur", "dependencies", "services", "variants"}
+
+
+def read(path, allowed):
+    with path.open("rb") as stream:
+        data = tomllib.load(stream)
+    for key, value in data.items():
+        if key not in allowed:
+            raise ValueError(f"{path}: unknown key {key}")
+        if key in LISTS | {"modules"}:
+            pattern = r"[a-z0-9][a-zA-Z0-9_+@.:-]*" if key in {"packages","aur","services"} else NAME
+            if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
+                raise ValueError(f"{path}: invalid {key}")
+    return data
+
+
+def catalog(root=ROOT):
+    result = {}
+    for path in sorted(root.glob("modules/*/module.toml")):
+        key = path.parent.name
+        item = read(path, LISTS | {"name", "category", "options", "settings", "layout"})
+        if not re.fullmatch(NAME, key) or not isinstance(item.get("name"), str):
+            raise ValueError(f"Invalid module {path}")
+        options = item.get("options", {})
+        if not isinstance(options, dict):
+            raise ValueError(f"{path}: expected option tables")
+        seen = set()
+        for opt, spec in options.items():
+            parent, _, leaf = opt.rpartition(".")
+            if (not re.fullmatch(NAME, leaf) or (parent and parent not in seen)
+                    or opt.startswith(".") or not isinstance(spec, dict)):
+                raise ValueError(f"{path}: invalid option or missing parent {opt}")
+            seen.add(opt)
+            allowed = {"name", "packages", "aur", "modules", "default", "variants"}
+            if "layout" in item:
+                allowed.update({"config", "disabled_config"})
+                if not parent:
+                    allowed.update({"widget", "position"})
+                    if not isinstance(spec.get("widget"), str) or spec.get("position") not in ("left", "center", "right"):
+                        raise ValueError(f"{path}: invalid widget {opt}")
+                if any(not isinstance(spec.get(field, {}), dict) for field in ("config", "disabled_config")):
+                    raise ValueError(f"{path}: invalid widget configuration {opt}")
+            if set(spec) - allowed or not isinstance(spec.get("default", True), bool):
+                raise ValueError(f"{path}: invalid option {opt}")
+            for k in ("packages","aur","modules","variants"):
+                if not isinstance(spec.get(k, []), list) or not all(
+                    isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-zA-Z0-9_+@.:-]*", x)
+                    for x in spec.get(k, [])
+                ):
+                    raise ValueError(f"{path}: invalid {opt}.{k}")
+        result[key] = item
+    return result
+
+
+def options_for(item, variant):
+    result = {}
+    for key, spec in item.get("options", {}).items():
+        parent = key.rpartition(".")[0]
+        if (not parent or parent in result) and variant in spec.get("variants", [variant]):
+            result[key] = spec
+    return result
+
+
+def render_layout(options, active):
+    """Render Waybar widget order and optional actions from the manifest."""
+    layout = {f"modules-{side}": [] for side in ("left", "center", "right")}
+    for key, spec in options.items():
+        root = key.split(".")[0]
+        parent = key.rpartition(".")[0]
+        if root not in active or (parent and parent not in active):
+            continue
+        widget = options[root]["widget"]
+        if key == root:
+            layout["modules-" + spec["position"]].append(widget)
+        config = spec.get("config" if key in active else "disabled_config")
+        if config:
+            layout.setdefault(widget, {}).update(config)
+    return json.dumps(layout, indent=4) + "\n"
+
+
+@dataclass
+class Plan:
+    variant: str
+    modules: dict = field(default_factory=dict)
+    # Record every incoming edge, including repeated uses of shared modules.
+    required_by: dict = field(default_factory=dict)
+    packages: set = field(default_factory=set)
+    aur: set = field(default_factory=set)
+    services: set = field(default_factory=set)
+    links: dict = field(default_factory=dict)
+    generated: dict = field(default_factory=dict)
+    system: dict = field(default_factory=dict)
+
+    def independent(self, selected):
+        """Keep only roots of the resolved acyclic graph, in selection order."""
+        return [key for key in selected if key not in self.required_by]
+
+
+def files(directory):
+    for src in sorted(directory.rglob("*")):
+        if src.is_symlink():
+            raise ValueError(f"Unexpected symlink in source: {src}")
+        if src.is_file():
+            yield src.relative_to(directory), src
+
+
+def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None):
+    plan = Plan(variant)
+    visiting = []
+
+    def collect(spec):
+        plan.packages.update(spec.get("packages", []))
+        plan.aur.update(spec.get("aur", []))
+        plan.services.update(spec.get("services", []))
+
+    def require(parent, child, option=None):
+        plan.required_by.setdefault(child, {}).setdefault(parent, set()).add(option)
+        visit(child)
+
+    def visit(key):
+        if key in visiting:
+            raise ValueError("Dependency cycle: " + " -> ".join(visiting + [key]))
+        if key in plan.modules:
+            return
+        if key not in items:
+            raise ValueError(f"Unknown module: {key}")
+        item = items[key]
+        if variant not in item.get("variants", [variant]):
+            raise ValueError(f"{key} unavailable for {variant}")
+        visiting.append(key)
+        base = root / "modules" / key
+        extra = base / "variants" / variant
+        options = options_for(item, variant)
+        active = [k for k, v in options.items() if v.get("default", True)]
+        if choose and options:
+            active = choose(key, options, active)
+        # Hidden selections stay in the menu but never contribute packages.
+        selected = set(active)
+        active = []
+        for name in options:
+            parent = name.rpartition(".")[0]
+            if name in selected and (not parent or parent in active):
+                active.append(name)
+        for dep in item.get("dependencies", []):
+            require(key, dep)
+        for opt in active:
+            spec = options[opt]
+            collect(spec)
+            for dep in spec.get("modules", []):
+                require(key, dep, opt)
+        collect(item)
+        if (extra / "variant.toml").exists():
+            override = read(extra / "variant.toml", LISTS - {"variants"})
+            collect(override)
+            for dep in override.get("dependencies", []):
+                require(key, dep)
+        if not graph_only and (file_scope is None or key in file_scope):
+            collect_files(item, base, extra, options, active)
+        plan.modules[key] = active
+        visiting.pop()
+
+    def collect_files(item, base, extra, options, active):
+        for folder in (base, extra):
+            for rel, src in files(folder / "home"):
+                if rel in plan.links or rel in plan.generated:
+                    raise ValueError(f"Conflicting home target: {rel}")
+                plan.links[rel] = (src, folder)
+            for rel, src in files(folder / "system"):
+                if rel.parts[0] != "etc" or rel in plan.system:
+                    raise ValueError(f"Invalid system target: {rel}")
+                plan.system[rel] = src
+        for target in ("settings", "layout"):
+            if target not in item:
+                continue
+            rel = Path(item[target])
+            if rel.is_absolute() or ".." in rel.parts or rel.parts[0] != ".config" or rel in plan.links or rel in plan.generated:
+                raise ValueError(f"Invalid option target: {rel}")
+            if target == "layout":
+                plan.generated[rel] = render_layout(options, active)
+                continue
+            lines = ['    ["%s"] = %s,' % (k, str(k in active).lower()) for k in options]
+            plan.generated[rel] = "return {\n" + "\n".join(lines) + "\n}\n"
+
+    for name in roots:
+        visit(name)
+    if plan.links:
+        plan.packages.add("stow")
+    return plan
+
+def reasons(plan, key):
+    """Show direct callers, grouping multiple options of the same caller."""
+    labels = []
+    for parent, options in plan.required_by.get(key, {}).items():
+        names = sorted(o for o in options if o is not None)
+        labels.append(parent + (" (" + ", ".join(names) + ")" if names else ""))
+    return ", ".join(labels)

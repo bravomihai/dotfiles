@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply the OpenRGB profile in the initramfs
+ConditionPathExists=/etc/initrd-release
+After=systemd-modules-load.service systemd-udev-trigger.service
+Conflicts=initrd-switch-root.target
+Before=initrd-switch-root.target
+DefaultDependencies=no
+
+[Service]
+Type=simple
+Environment=QT_QPA_PLATFORM=offscreen
+ExecStart=/usr/bin/openrgb --gui --config /etc/openrgb --profile industrial-minimalist
+TimeoutStopSec=3s

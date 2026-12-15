@@ -1,0 +1,3 @@
+name = "Python and uv"
+category = "Development"
+packages = ["python", "uv"]

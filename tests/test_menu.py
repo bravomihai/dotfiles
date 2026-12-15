@@ -1,0 +1,366 @@
+"""Exercise selection logic and the real CLI with a pseudo-terminal."""
+import curses
+import os
+from pathlib import Path
+import pty
+import select
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "installer"))
+from menu import Selection, _row
+from catalog import catalog, resolve
+from module_tree import ModuleTree
+
+
+class SelectionTests(unittest.TestCase):
+    def test_toggle_keeps_cursor_and_manifest_order(self):
+        state = Selection(["a", "b", "c"], {"c"})
+        state.handle(curses.KEY_DOWN, 2)
+        state.handle(32, 2)
+        self.assertEqual(state.cursor, 1)
+        self.assertEqual(state.handle(13, 2), ["b", "c"])
+        state.handle(ord("n"), 2)
+        self.assertEqual(state.handle(13, 2), [])
+        state.handle(ord("a"), 2)
+        self.assertEqual(state.handle(13, 2), state.keys)
+
+    def test_scroll_and_resize(self):
+        state = Selection(list("abcdef"), set())
+        state.handle(curses.KEY_END, 2)
+        self.assertEqual(list(state.viewport(2)), [4, 5])
+        self.assertEqual(list(state.viewport(4)), [2, 3, 4, 5])
+        state.handle(curses.KEY_DOWN, 2)
+        self.assertEqual(list(state.viewport(2)), [0, 1])
+
+    def test_single_choice(self):
+        state = Selection(["desktop", "laptop"], set(), single=True)
+        state.handle(curses.KEY_UP, 5)
+        self.assertEqual(state.handle(10, 5), ["laptop"])
+
+
+class TerminalTests(unittest.TestCase):
+    def launch(self, *args, preview=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.master, self.slave = pty.openpty()
+        self.addCleanup(os.close, self.master)
+        self.addCleanup(os.close, self.slave)
+        termios.tcsetwinsize(self.slave, (12, 88))
+        self.before = termios.tcgetattr(self.slave)
+        env = dict(os.environ, HOME=tmp.name, TERM=os.getenv("TEST_TERM", "xterm-256color"))
+        self.proc = subprocess.Popen([ROOT/"install.sh", *(["--dry-run"] if preview else []), "--configs-only", *args],
+                                     stdin=self.slave, stdout=self.slave, stderr=self.slave,
+                                     env=env, cwd=tmp.name)
+        self.addCleanup(self.proc.wait)
+        self.addCleanup(self.proc.kill)
+        self.stream = b""
+
+    def until(self, text):
+        end = time.monotonic() + 4
+        while text not in self.stream:
+            if not select.select([self.master], [], [], max(0, end-time.monotonic()))[0]:
+                self.fail(f"Missing {text!r} in {self.stream[-600:]!r}")
+            self.stream += os.read(self.master, 65536)
+        before, self.stream = self.stream.split(text, 1)
+        return before
+
+    def test_profile_space_and_cancel(self):
+        self.launch()
+        self.until(b"Profile")
+        os.write(self.master, b"\x1bOB\x1bOB\r")
+        self.until(b"Modules")
+        self.until(b"Space toggle")
+        os.write(self.master, b" ")
+        delta = self.until(b"x")
+        self.assertNotIn(b"Modules", delta)
+        os.write(self.master, b"\x1b")
+        self.until(b"Profile")
+        self.until(b"(*) laptop")
+        os.write(self.master, b"\r")
+        self.until(b"Modules")
+        self.until(b"[x] Apps / 1Password")
+        os.write(self.master, b"q")
+        self.until(b"Cancelled.")
+        self.assertEqual(self.proc.wait(3), 1)
+        self.assertEqual(self.before, termios.tcgetattr(self.slave))
+
+    def test_feature_choice_reaches_dry_run(self):
+        self.launch("nvim", "-i")
+        self.until(b"Space toggle")
+        os.write(self.master, b"ljn\x1b[B \r")
+        output = self.until(b"[x] nvim typescript")
+        self.assertNotIn(b"Enter finish", output)
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertEqual(self.before, termios.tcgetattr(self.slave))
+
+    def test_feature_back_and_review(self):
+        self.launch("hyprland", "nvim", "-i", preview=False)
+        self.until(b"Desktop / Hyprland")
+        # Clear Hyprland features, collapse, edit Neovim on this same screen.
+        os.write(self.master, b"ljn hhjljnj")
+        self.until(b"TypeScript")
+        os.write(self.master, b" \r")
+        self.until(b"Apply this plan?")
+        os.write(self.master, b"\x1b")
+        self.until(b"Desktop / Hyprland")
+        self.until(b"TypeScript")
+        os.write(self.master, b"q")
+        self.assertEqual(self.proc.wait(3), 1)
+        self.assertEqual(self.before, termios.tcgetattr(self.slave))
+
+    def test_escape_at_first_step_stays(self):
+        self.launch()
+        self.until(b"Profile")
+        os.write(self.master, b"\x1b")
+        time.sleep(0.15)
+        self.assertIsNone(self.proc.poll())
+        os.write(self.master, b"q")
+        self.assertEqual(self.proc.wait(3), 1)
+
+    def test_feature_tree_live(self):
+        self.launch("hyprland", "-i")
+        self.until(b"Space toggle")
+        os.write(self.master, b"ljnjj ")
+        self.until(b"[ ] Rofi")
+        self.until(b"[x] Waybar")
+        os.write(self.master, b"\x1b[C")
+        expanded = self.until(b"[x] Workspaces")
+        self.assertNotIn(b"[+] Waybar", expanded)
+        os.write(self.master, b"ljjjjjlll")
+        self.until(b"[+] Rofi")
+        os.write(self.master, b" ")
+        self.until(b"[ ] Network menu")
+        os.write(self.master, b"\r")
+        output = self.until(b"Home changes")
+        self.assertIn(b"[x] hyprland bar", output)
+        self.assertNotIn(b"[+] rofi", output)
+        self.assertNotIn(b"[+] kitty", output)
+        self.assertEqual(self.proc.wait(3), 0)
+
+
+class DependencyTests(unittest.TestCase):
+    def test_explicit_and_automatic_rofi(self):
+        plan = resolve(catalog(), ["waybar"], "desktop", graph_only=True)
+        self.assertEqual(_row("rofi", "Rofi", set(), plan), "[+] Rofi  ← networkmanager-dmenu")
+        self.assertEqual(_row("rofi", "Rofi", {"rofi"}, plan), "[x] Rofi  ← networkmanager-dmenu")
+        self.assertFalse(plan.links)
+
+    def test_all_requesters_and_preview_consistency(self):
+        items = catalog()
+        for opts in (["bar", "launcher", "emoji"], ["bar"], ["clipboard"], []):
+            def choose(key, specs, defaults):
+                return opts if key == "hyprland" else defaults
+
+            plan = resolve(items, ["hyprland"], "laptop", choose)
+            graph = resolve(items, ["hyprland"], "laptop", choose, graph_only=True)
+            self.assertEqual(plan.modules, graph.modules)
+            self.assertEqual(plan.required_by, graph.required_by)
+            callers = graph.required_by.get("rofi", {})
+            self.assertEqual("networkmanager-dmenu" in callers, "bar" in opts)
+            self.assertEqual(callers.get("hyprland", set()), set(opts) - {"bar"})
+            self.assertEqual("rofi" in graph.modules, bool(opts))
+
+
+class InlineTreeTests(unittest.TestCase):
+    def setUp(self):
+        items = catalog()
+        self.model = ModuleTree(items, "desktop", items, ["hyprland", "nvim"])
+
+    def focus(self, *path):
+        tree = self.model
+        for depth in range(1, len(path) + 1):
+            tree.cursor = next(i for i, row in enumerate(tree.rows) if row.path == path[:depth])
+            if depth < len(path) and path[:depth] not in tree.open:
+                tree.handle(curses.KEY_RIGHT, 10)
+
+    def test_collapsed_roots_exclude_only_automatic(self):
+        tree = self.model
+        self.assertFalse(tree.open)
+        self.assertEqual([r.path for r in tree.rows], [
+            (key,) for key in tree.available if key in tree.chosen or key not in tree.plan.modules])
+        for key in ("hyprland", "nvim"):
+            self.focus(key)
+            self.assertIn("▸", tree.describe(tree.cursor)[0])
+
+    def test_each_requester_shows_its_own_dependency(self):
+        tree = self.model
+        for option in ("launcher", "clipboard", "emoji"):
+            self.focus("hyprland", "." + option)
+            self.assertIn("rofi", tree.hint())
+            self.assertFalse(tree.rows[tree.cursor].children)
+        self.focus("hyprland", ".bar", ".network", ".network.menu", "rofi")
+        self.assertEqual(sum(r.module == "rofi" for r in tree.rows), 1)
+        self.assertNotIn(("rofi",), [r.path for r in tree.rows])
+
+    def test_restore_unchecked_in_original_order_without_moving_focus(self):
+        tree = self.model
+        self.focus("nvim", ".cpp")
+        tree.handle(32, 10)
+        self.assertEqual(tree.rows[tree.cursor].path, ("nvim", ".cpp"))
+        roots = [r.module for r in tree.rows if len(r.path) == 1]
+        self.assertEqual(roots, [k for k in tree.available if k in roots])
+        self.focus("clang")
+        self.assertIn("[ ]", tree.describe(tree.cursor)[0])
+
+    def test_shared_dependency_stays_automatic(self):
+        tree = self.model
+        for opt in ("launcher", "clipboard", "emoji"):
+            self.focus("hyprland", "." + opt)
+            tree.handle(32, 10)
+        self.assertEqual(list(tree.plan.required_by["rofi"]), ["networkmanager-dmenu"])
+        self.assertNotIn(("rofi",), [r.path for r in tree.rows])
+        self.focus("hyprland", ".bar", ".network", ".network.menu", "rofi")
+        tree.handle(32, 10)
+        self.focus("hyprland", ".bar")
+        tree.handle(32, 10)
+        self.assertNotIn("waybar", tree.plan.modules)
+        self.assertNotIn("rofi", tree.roots)
+        self.assertNotIn("rofi", tree.plan.modules)
+        self.focus("rofi")
+        tree.handle(32, 10)
+        self.assertIn("rofi", tree.roots)
+
+    def test_nested_and_bulk_actions_do_not_promote_automatic(self):
+        tree = self.model
+        self.focus("hyprland", ".bar")
+        tree.handle(curses.KEY_RIGHT, 10)
+        self.focus("hyprland", ".bar", ".network", ".network.menu")
+        tree.handle(32, 10)
+        self.assertNotIn("networkmanager-dmenu", tree.roots)
+        self.focus("hyprland")
+        automatic = set(tree.plan.modules) - set(tree.roots)
+        tree.handle(ord("a"), 10)
+        self.assertFalse(automatic.intersection(tree.roots))
+        self.assertEqual(set(tree.plan.modules), set(tree.available))
+
+    def test_explicit_to_automatic_is_one_way_while_required(self):
+        tree = self.model
+        tree.chosen.add("rofi")
+        tree.refresh()
+        self.assertNotIn(("rofi",), [r.path for r in tree.rows])
+        self.focus("hyprland", ".bar", ".network", ".network.menu", "rofi")
+        tree.handle(32, 10)
+        self.assertTrue(tree.automatic(tree.rows[tree.cursor]))
+        self.assertNotIn("rofi", tree.roots)
+
+    def test_menu_toggle_preserves_independent_shortcuts(self):
+        tree = self.model
+        self.focus("hyprland", ".bar", ".network", ".network.menu")
+        tree.handle(32, 10)
+        self.assertNotIn("networkmanager-dmenu", tree.plan.modules)
+        for key in ("rofi", "kitty"):
+            self.assertEqual(set(tree.plan.required_by[key]), {"hyprland"})
+        self.focus("hyprland", ".bar", ".network")
+        tree.handle(32, 10)
+        self.assertFalse(tree.rows[tree.cursor].children)
+        tree.handle(32, 10)
+        self.focus("hyprland", ".bar", ".network", ".network.menu")
+        self.assertIn("[ ]", tree.describe(tree.cursor)[0])
+        tree.handle(32, 10)
+        self.assertIn("networkmanager-dmenu", tree.plan.modules)
+
+    def test_saved_options_on_first_render(self):
+        items = catalog()
+        tree = ModuleTree(items, "laptop", items, ["hyprland"],
+                          {"hyprland": ["bar"], "waybar": ["network", "obsolete"]})
+        self.assertEqual(tree.plan.modules, {"waybar": ["network"], "hyprland": ["bar"]})
+        self.assertFalse(tree.open)
+        self.assertNotIn("networkmanager-dmenu", tree.plan.modules)
+
+    def test_nested_options_from_manifest(self):
+        items = {"outer": {"name": "Outer", "dependencies": ["inner"]},
+                 "inner": {"name": "Inner", "options": {"feature": {"packages": ["tool"]}}}}
+        tree = ModuleTree(items, "generic", items, ["outer"])
+        for _ in range(4):
+            tree.handle(curses.KEY_RIGHT, 5)
+        self.assertEqual(tree.rows[tree.cursor].path, ("outer", "inner", ".feature"))
+        tree.handle(32, 5)
+        tree.handle(curses.KEY_LEFT, 5)
+        tree.handle(curses.KEY_LEFT, 5)
+        self.assertNotIn("tool", tree.plan.packages)
+        self.assertEqual(tree.options("inner", items["inner"]["options"], []), [])
+        self.assertEqual(tree.rows[tree.cursor].path, ("outer", "inner"))
+
+    def test_feature_choice_survives_collapse_and_reselection(self):
+        tree = self.model
+        self.focus("nvim", ".cpp")
+        for key in [32, curses.KEY_LEFT, curses.KEY_LEFT, 32, 32, curses.KEY_RIGHT]:
+            tree.handle(key, 5)
+        self.assertNotIn("clang", tree.plan.modules)
+        self.focus("nvim", ".cpp")
+        self.assertIn("[ ]", tree.describe(tree.cursor)[0])
+        self.assertIn("clang", tree.plan.packages)  # Arduino still uses clangd
+
+    def test_single_target_inlines_its_own_settings_and_requirements(self):
+        items = {
+            "app": {"name": "App", "options": {"panel": {"modules": ["panel"]}}},
+            "panel": {"name": "Panel", "dependencies": ["icons"],
+                      "options": {"clock": {"modules": ["time"]}}},
+            "icons": {"name": "Icons"},
+            "time": {"name": "Time"},
+        }
+        self.model = model = ModuleTree(items, "generic", items, ["app"])
+        self.focus("app", ".panel", ".clock")
+        self.assertEqual(model.rows[model.cursor].module, "panel")
+        self.assertFalse(any(row.module == "panel" and not row.option for row in model.rows))
+        model.handle(32, 5)
+        self.assertNotIn("time", model.plan.modules)
+        self.focus("app", ".panel", "icons")
+        self.assertTrue(model.automatic(model.rows[model.cursor]))
+        self.focus("app", ".panel")
+        model.handle(32, 5)
+        self.assertNotIn("panel", model.plan.modules)
+        self.focus("panel")
+        self.assertIn("[ ]", model.describe(model.cursor)[0])
+
+    def test_multiple_targets_remain_distinct(self):
+        items = {"app": {"name": "App", "options": {"both": {"modules": ["one", "two"]}}},
+                 "one": {"name": "One"}, "two": {"name": "Two"}}
+        self.model = ModuleTree(items, "generic", items, ["app"])
+        for target in ("one", "two"):
+            self.focus("app", ".both", target)
+            self.assertTrue(self.model.automatic(self.model.rows[self.model.cursor]))
+
+    def test_standalone_waybar_then_hyprland(self):
+        items = catalog()
+        self.model = model = ModuleTree(items, "desktop", items, ["waybar"])
+        self.focus("hyprland")
+        model.handle(32, 10)
+        self.assertEqual(model.roots, ["hyprland"])
+        self.assertNotIn(("waybar",), [row.path for row in model.rows])
+        self.focus("hyprland", ".bar")
+        model.handle(32, 10)
+        self.assertNotIn("waybar", model.plan.modules)
+        self.focus("waybar")
+        self.assertIn("[ ]", model.describe(model.cursor)[0])
+        model.handle(32, 10)
+        self.focus("hyprland", ".bar")
+        self.assertNotIn("still included", model.describe(model.cursor)[0])
+        self.assertIn("standalone", model.hint())
+        model.handle(32, 10)
+        self.assertNotIn("waybar", model.roots)
+        self.assertNotIn(("waybar",), [row.path for row in model.rows])
+
+    def test_select_all_discards_transitive_roots(self):
+        items = {"child": {"name": "Child"},
+                 "middle": {"name": "Middle", "dependencies": ["child"]},
+                 "parent": {"name": "Parent", "dependencies": ["middle"]}}
+        tree = ModuleTree(items, "generic", items, [])
+        tree.handle(ord("a"), 10)
+        self.assertEqual(tree.roots, ["parent"])
+        self.assertEqual([row.module for row in tree.rows], ["parent"])
+        tree.handle(32, 10)
+        self.assertFalse(tree.plan.modules)
+        self.assertEqual([row.module for row in tree.rows], list(items))
+
+    def test_combined_cli_uses_same_roots_in_any_order(self):
+        for requested in (["hyprland", "waybar"], ["waybar", "hyprland"]):
+            plan = resolve(catalog(), requested, "desktop")
+            self.assertEqual(plan.independent(requested), ["hyprland"])
+            self.assertIn("waybar", plan.modules)

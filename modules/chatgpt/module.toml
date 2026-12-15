@@ -1,0 +1,3 @@
+name = "ChatGPT launcher"
+category = "Apps"
+packages = ["chatgpt-bin", "jq"]

@@ -1,0 +1,4 @@
+name = "Brave browser"
+category = "Apps"
+packages = []
+aur = ["brave-bin"]

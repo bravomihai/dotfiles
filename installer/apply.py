@@ -1,0 +1,141 @@
+"""Plan changes, back up individual files and apply Stow packages."""
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).splitlines()
+
+
+def link_matches(dest, src):
+    return dest.is_symlink() and (dest.parent / os.readlink(dest)).resolve() == src.resolve()
+
+
+def guard(home, rel):
+    target = home / rel
+    for parent in rel.parents:
+        directory = home / parent
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise ValueError(f"Refusing indirect destination: {directory}")
+    if not target.is_symlink() and target.exists() and not target.is_file():
+        raise ValueError(f"Not a regular file: {target}")
+    return target
+
+
+def changes(plan, home):
+    todo = []
+    for rel, (src, _) in plan.links.items():
+        if not link_matches(guard(home, rel), src):
+            todo.append(rel)
+    for rel, value in plan.generated.items():
+        dest = guard(home, rel)
+        if dest.is_symlink() or not dest.exists() or dest.read_bytes() != value.encode():
+            todo.append(rel)
+    return todo
+
+
+def present(path):
+    return path.exists() or path.is_symlink()
+
+
+def backup_dir(home):
+    base = home / ".local/state/dotfiles/backups"
+    guard(home, Path(".local/state/dotfiles/backups/placeholder"))
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(dir=base, prefix="install-"))
+    print(f"Backup: {path}")
+    return path
+
+
+def deploy_home(plan, home):
+    todo = changes(plan, home)
+    if not todo:
+        return
+    if plan.links and not shutil.which("stow"):
+        raise ValueError("Install GNU Stow before using --configs-only")
+    backup = None
+    saved = {}
+    pending = []
+    try:
+        for rel in todo:
+            dest = guard(home, rel)
+            if present(dest):
+                backup = backup or backup_dir(home)
+                copy = backup / rel
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                if dest.is_symlink():
+                    # Preserve the original target even when the link was relative.
+                    copy.symlink_to(os.path.abspath(dest.parent / os.readlink(dest)))
+                else:
+                    shutil.copy2(dest, copy)
+                saved[rel] = copy
+                dest.unlink()
+            pending.append(rel)
+        for rel in todo:
+            if rel in plan.generated:
+                dest = guard(home, rel)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("x") as stream:
+                    stream.write(plan.generated[rel])
+        folders = sorted({plan.links[r][1] for r in todo if r in plan.links})
+        for folder in folders:
+            run("stow", "--no-folding", "--dir", folder, "--target", home, "home", cwd=folder)
+        if changes(plan, home):
+            raise ValueError("Stow left unresolved targets")
+    except BaseException:
+        for rel in reversed(pending):
+            dest = home / rel
+            if rel in plan.links and link_matches(dest, plan.links[rel][0]):
+                dest.unlink()
+            if rel in plan.generated and dest.is_file() and not dest.is_symlink() and dest.read_bytes() == plan.generated[rel].encode():
+                dest.unlink()
+            if rel in saved and not present(dest):
+                shutil.copy2(saved[rel], dest, follow_symlinks=False)
+        raise
+
+
+def detach(plan, home):
+    # Only remove exact links into this checkout, never regular files or packages.
+    for rel, (src, _) in plan.links.items():
+        dest = guard(home, rel)
+        if link_matches(dest, src):
+            dest.unlink()
+
+
+def system_changes(plan):
+    result = {}
+    for rel, src in plan.system.items():
+        dest = guard(Path("/"), rel)
+        if dest.is_symlink():
+            raise ValueError(f"Refusing system symlink: {dest}")
+        if not dest.exists() or dest.read_bytes() != src.read_bytes():
+            result[dest] = src
+    return result
+
+
+def deploy_system(files, services):
+    old = None
+    for dest, src in files.items():
+        if dest.exists():
+            if old is None:
+                old = Path(output("sudo", "mktemp", "-d", "/var/backups-dotfiles.XXXXXXXX")[0])
+                print(f"System backup: {old}")
+            run("sudo", "install", "-D", "-m", "600", dest, old / dest.relative_to("/"))
+        run("sudo", "install", "-D", "-m", "644", src, dest)
+    if files:
+        run("sudo", "systemctl", "daemon-reload")
+    if services:
+        run("sudo", "systemctl", "enable", "--now", *sorted(services))
+
+
+def inactive(services):
+    def ok(action, name):
+        return subprocess.run(["systemctl", action, "--quiet", name]).returncode == 0
+    return {s for s in services if not ok("is-enabled", s) or not ok("is-active", s)}

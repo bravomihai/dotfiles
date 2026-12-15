@@ -1,0 +1,5 @@
+configuration {
+    hover-select: true;
+}
+
+@theme "select-dark"

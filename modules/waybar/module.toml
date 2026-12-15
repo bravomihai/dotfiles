@@ -1,0 +1,99 @@
+name = "Waybar"
+category = "Desktop"
+packages = ["waybar", "adwaita-icon-theme", "woff2-font-awesome", "ttf-dejavu"]
+layout = ".config/waybar/layout.jsonc"
+
+[options.workspaces]
+name = "Workspaces"
+widget = "hyprland/workspaces"
+position = "left"
+
+[options.window]
+name = "Window title"
+widget = "hyprland/window"
+position = "left"
+
+[options.clock]
+name = "Clock"
+widget = "clock"
+position = "center"
+
+[options.cpu]
+name = "CPU"
+widget = "cpu"
+position = "right"
+
+[options.memory]
+name = "RAM"
+widget = "memory"
+position = "right"
+
+[options.gpu]
+name = "GPU"
+widget = "custom/gpu"
+position = "right"
+variants = ["desktop"]
+
+[options.network]
+name = "Network indicator"
+widget = "network"
+position = "right"
+[options.network.config]
+format-ethernet = "\u00a0"
+tooltip-format-ethernet = "Ethernet \u00b7 {ifname}"
+format-wifi = "{signalStrength}%"
+format-disconnected = "Offline"
+
+[options."network.menu"]
+name = "Network menu on click"
+modules = ["networkmanager-dmenu"]
+[options."network.menu".config]
+on-click = "\"$HOME/.config/waybar/scripts/toggle-network-menu.sh\""
+
+[options.audio]
+name = "Audio"
+widget = "pulseaudio"
+position = "right"
+[options.audio.config]
+format = "{volume}%"
+format-muted = "Muted"
+states = {low = 50}
+max-volume = 100
+
+[options."audio.scroll"]
+name = "Scroll to change volume"
+[options."audio.scroll".config]
+scroll-step = 5
+[options."audio.scroll".disabled_config]
+on-scroll-up = "true"
+on-scroll-down = "true"
+
+[options."audio.mute"]
+name = "Right-click to mute"
+packages = ["wireplumber"]
+[options."audio.mute".config]
+on-click-right = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+
+[options."audio.mixer"]
+name = "Click to open mixer"
+packages = ["pavucontrol", "procps-ng"]
+[options."audio.mixer".config]
+on-click = "pkill -x pavucontrol || pavucontrol"
+
+[options.backlight]
+name = "Brightness"
+widget = "backlight"
+position = "right"
+variants = ["laptop"]
+packages = ["brightnessctl"]
+
+[options.battery]
+name = "Battery"
+widget = "battery"
+position = "right"
+variants = ["laptop"]
+
+[options.tray]
+name = "System tray"
+widget = "tray"
+position = "right"

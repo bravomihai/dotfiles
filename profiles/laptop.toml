@@ -1,0 +1,2 @@
+variant = "laptop"
+modules = ["bash", "git", "nvim", "hyprland", "gtk", "paccache"]
