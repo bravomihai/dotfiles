@@ -9,10 +9,12 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bootstrap
 import menu
+import preferences
 from catalog import ROOT, catalog, read, reasons, resolve
 from apply import (changes, deploy_home, deploy_system, detach, guard, inactive,
-                   link_matches, output, present, run, system_changes)
+                   link_matches, output, present, system_changes)
 
 
 def selection_for(previous, variant):
@@ -51,16 +53,16 @@ def remember(home, roots, plan, previous, profile, preferences=None):
 def main():
     items = catalog()
     profiles = {p.stem: read(p, {"variant", "modules"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
-    parser = argparse.ArgumentParser(description="Personal Arch Linux dotfiles. No arguments opens the profile menu.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Arch Linux dotfiles. No arguments opens the profile menu.")
     parser.add_argument("modules", nargs="*", help="module names, with all default features")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
     parser.add_argument("--profile", choices=profiles, help="interactive installation preset")
     parser.add_argument("--variant", choices=["desktop","laptop","generic"])
-    parser.add_argument("--configs-only", action="store_true", help="home files only, no packages or system changes")
+    parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true")
-    mode.add_argument("--sync", action="store_true", help="refresh saved home files, optionally only named modules")
+    mode.add_argument("--sync", action="store_true", help="refresh user files and preferences for saved modules")
     mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
     args = parser.parse_intermixed_args()
@@ -162,7 +164,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
 
 
     if args.sync:
-        report("Sync:", ", ".join(sorted(scope)) if scope else "all saved home files")
+        report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings")
     for key, selected in plan.modules.items():
         if scope and key not in scope:
             continue
@@ -191,19 +193,28 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
         return
     todo = changes(plan, home)
     conflicts = [r for r in todo if present(home/r)]
-    missing, aur, system, services = set(), set(), {}, set()
+    desktop = preferences.changes(plan.gsettings)
+    request = bootstrap.Packages(set(), set(), False, False)
+    system, services = {}, set()
     if not args.configs_only:
         installed = set(output("pacman", "-Qq"))
-        missing = plan.packages - installed
-        aur = plan.aur - installed
+        request = bootstrap.packages(plan, installed)
         system = system_changes(plan)
         services = inactive(plan.services)
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
-        report("Home only. Skipping package and system checks.")
-    report("Missing packages:", *sorted(missing))
-    report("Missing AUR:", *sorted(aur))
+        report("User settings only. Skipping package and system checks.")
+    if request.official:
+        report("Missing packages (pacman -Syu, full upgrade):", *sorted(request.official))
+    if request.setup_chatgpt:
+        report("OpenAI repository + chatgpt-bin (sudo, full upgrade):", bootstrap.OPENAI)
+    if request.build_yay:
+        report("Build yay-bin as regular user from", bootstrap.YAY)
+    if request.aur:
+        report("Missing AUR:", *sorted(request.aur))
+    for (schema, key), value in desktop.items():
+        report("User setting:", schema, key, "→", value)
     report(f"Home changes: {len(todo)}")
     for rel in todo:
         report("  backup + replace" if rel in conflicts else "  create", rel)
@@ -211,7 +222,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     report("Enable/start:", *sorted(services))
     if "openrgb" in plan.modules and not args.configs_only:
         report("OpenRGB: boot activation and private RGB data remain manual. See README.")
-    pending = bool(missing or aur or system or services or todo)
+    packages_pending = request.official or request.aur or request.setup_chatgpt
+    pending = bool(packages_pending or system or services or todo or desktop)
     print(*summary, sep="\n")
     if not pending:
         if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
@@ -225,15 +237,12 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
         return
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
-    if interactive or conflicts or system or services or missing or aur:
+    if interactive or conflicts or system or services or packages_pending:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
-    if aur and not shutil.which("yay"):
-        raise ValueError("Install yay first or deselect AUR modules")
-    if missing:
-        run("sudo", "pacman", "-S", "--needed", *sorted(missing))
-    if aur:
-        run("yay", "-S", "--needed", *sorted(aur))
+    if packages_pending:
+        bootstrap.install(request)
+    preferences.apply(desktop)
     deploy_home(plan, home)
     deploy_system(system, services)
     if services and inactive(services):

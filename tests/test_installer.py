@@ -19,7 +19,7 @@ class InstallerTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = dict(os.environ, HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config")
+        self.env = dict(os.environ, GSETTINGS_BACKEND="keyfile", HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config")
 
     def cli(self, *args, answers="", status=0):
         proc = subprocess.run([ROOT/"install.sh", *args], env=self.env, cwd=self.home,
@@ -119,7 +119,25 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one -> two -> one"):
             resolve(specs, ["one"], "generic")
 
+    def test_sync_gtk_user_preferences_are_scoped(self):
+        self.cli("gtk", "kitty", "--configs-only")
+        def setting(*args):
+            return subprocess.check_output(["gsettings", args[0], "org.gnome.desktop.interface", *args[1:]],
+                                           env=self.env, text=True).strip()
+        self.assertEqual(setting("get", "color-scheme"), "'prefer-dark'")
+        self.assertEqual(setting("get", "gtk-theme"), "'Adwaita-dark'")
+        setting("set", "color-scheme", "default")
+        self.cli("--sync", "kitty")
+        self.assertIn("prefer-dark", self.cli("--sync", "gtk", "--dry-run"))
+        self.cli("--check", "--configs-only", status=1)
+        self.assertEqual(setting("get", "color-scheme"), "'default'")
+        self.cli("--sync", "gtk")
+        self.assertEqual(setting("get", "color-scheme"), "'prefer-dark'")
+        self.assertIn("Already up to date", self.cli("--sync", "gtk"))
+
     def test_dry_run_does_not_write(self):
+        # The keyfile backend creates its directory even for a read.
+        self.env["GSETTINGS_BACKEND"] = "memory"
         self.cli("--profile", "laptop", "--configs-only", "--dry-run")
         self.assertEqual(list(self.home.iterdir()), [])
 
