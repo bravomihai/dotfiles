@@ -1,3 +1,7 @@
 name = "GTK dark theme"
 category = "Desktop"
-packages = ["gnome-themes-extra"]
+packages = ["gnome-themes-extra", "glib2", "dconf", "dbus", "gsettings-desktop-schemas", "xdg-desktop-portal-gtk"]
+
+[gsettings."org.gnome.desktop.interface"]
+color-scheme = "prefer-dark"
+gtk-theme = "Adwaita-dark"

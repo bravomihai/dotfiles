@@ -2,6 +2,22 @@
 
 The installer uses Python 3.11+ (standard library), GNU Stow and pacman. Run it as your regular user on an up-to-date Arch installation. Use a trusted checkout. Inspect system files and package build recipes before approving changes.
 
+## Minimal Arch installation
+
+Start from an installed Arch system with networking, a regular user and sudo access. If Git is missing, install it before cloning.
+
+```bash
+sudo pacman -Syu --needed git
+git clone https://github.com/bravomihai/dotfiles.git ~/dotfiles
+cd ~/dotfiles
+./install.sh --profile laptop
+```
+
+The launcher requests Python through pacman if missing. Preview, check, sync, removal and configs-only modes require an existing Python installation and never bootstrap packages. Stow is included automatically for modules with home links. A full package install uses `pacman -Syu --needed` and may upgrade the system. Review the transaction before confirming.
+
+- If AUR packages are missing, the installer adds Git and base-devel. If yay is missing too, it clones [yay-bin](https://github.com/Jguer/yay#installation) in a temporary directory, displays the recipe and asks before running `makepkg -si` as your regular user.
+- When ChatGPT is selected and chatgpt-bin is unavailable, the installer offers the [official Arch script](https://learn.chatgpt.com/docs/linux/linux-app). Review the temporary script before authorizing sudo. It sets up the signed OpenAI repository and runs a full system upgrade. Skip the ChatGPT and MIME modules to avoid this step.
+
 ## Start with a preview
 
 ```bash
@@ -51,10 +67,13 @@ git pull --ff-only
 ./install.sh --sync --dry-run
 ./install.sh --sync
 ./install.sh --sync waybar
+./install.sh --sync gtk
 ./install.sh --sync nvim kitty
 ```
 
 Sync reads the active selection in `~/.local/state/dotfiles/selection.json`. It regenerates option files and restores missing or changed Stow links under your home directory. It never installs or removes packages, deploys system files, enables services, reloads applications or rewrites the selection. Existing conflicting files require confirmation and are backed up. Files already linked into this checkout reflect edits immediately. Restart or reload the affected application if needed.
+
+GTK also syncs the current user's GSettings (`prefer-dark` and `Adwaita-dark`). Reopen applications to pick up the changes. If upgrading an older checkout with missing GTK dependencies, run `./install.sh gtk` once. Sync never installs missing dependencies. To restore system defaults, deselect GTK and run `gsettings reset org.gnome.desktop.interface color-scheme` and `gsettings reset org.gnome.desktop.interface gtk-theme`. The GTK 3 file remains linked until detached.
 
 A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected. After adding new packages or services, inspect `./install.sh --check` and run the interactive installer to apply them.
 
@@ -68,7 +87,7 @@ On an up-to-date Arch Linux installation, check the actual hardware and loaded d
 cat /etc/os-release
 cat /sys/class/dmi/id/product_name
 uname -r
-sudo pacman -S --needed git python stow pciutils
+sudo pacman -Syu --needed git python pciutils
 lspci -nnk | grep -EA3 'VGA|3D|Display'
 ls /sys/class/backlight
 systemctl is-active NetworkManager
@@ -98,7 +117,6 @@ The original top-level Stow directories remain in place for the existing PC. The
 
 ## Prerequisites and boundaries
 
-- Bootstrap with `sudo pacman -S --needed python git stow` if needed. Normal installs use sudo for pacman and system files. Install yay separately for optional AUR packages. The ChatGPT module requires a repository providing `chatgpt-bin`. Skip it on machines without that repository.
 - Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your existing `~/.gitconfig` or private `~/.gitconfig.local`. Bash sources optional `~/.config/bash/local.sh`.
 - Use Neovim with native `vim.pack` support. The first launch may need network access for plugins. The lockfile is versioned. Per-project dependencies and Arduino board packages remain separate.
 - Keep at least a terminal or launcher enabled on a fresh Hyprland session. Super+Q opens Kitty. Super+R and Super+Space open Rofi. The desktop GPU widget needs an existing NVIDIA driver. Laptop brightness control depends on hardware support. Configure network and power services for the host.

@@ -27,9 +27,17 @@ def catalog(root=ROOT):
     result = {}
     for path in sorted(root.glob("modules/*/module.toml")):
         key = path.parent.name
-        item = read(path, LISTS | {"name", "category", "options", "settings", "layout"})
+        item = read(path, LISTS | {"name", "category", "options", "settings", "layout", "gsettings"})
         if not re.fullmatch(NAME, key) or not isinstance(item.get("name"), str):
             raise ValueError(f"Invalid module {path}")
+        settings = item.get("gsettings", {})
+        if not isinstance(settings, dict):
+            raise ValueError(f"{path}: expected gsettings tables")
+        for schema, entries in settings.items():
+            if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9.-]*", schema) or not isinstance(entries, dict)
+                    or not all(re.fullmatch(r"[a-z][a-z0-9-]*", k) and isinstance(v, str)
+                               for k, v in entries.items())):
+                raise ValueError(f"{path}: invalid gsettings values for {schema}")
         options = item.get("options", {})
         if not isinstance(options, dict):
             raise ValueError(f"{path}: expected option tables")
@@ -97,6 +105,7 @@ class Plan:
     aur: set = field(default_factory=set)
     services: set = field(default_factory=set)
     links: dict = field(default_factory=dict)
+    gsettings: dict = field(default_factory=dict)
     generated: dict = field(default_factory=dict)
     system: dict = field(default_factory=dict)
 
@@ -169,6 +178,11 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         visiting.pop()
 
     def collect_files(item, base, extra, options, active):
+        for schema, entries in item.get("gsettings", {}).items():
+            for key, value in entries.items():
+                if (schema, key) in plan.gsettings:
+                    raise ValueError(f"Conflicting setting: {schema}.{key}")
+                plan.gsettings[schema, key] = value
         for folder in (base, extra):
             for rel, src in files(folder / "home"):
                 if rel in plan.links or rel in plan.generated:

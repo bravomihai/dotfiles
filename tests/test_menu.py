@@ -53,7 +53,7 @@ class TerminalTests(unittest.TestCase):
         self.addCleanup(os.close, self.slave)
         termios.tcsetwinsize(self.slave, (12, 88))
         self.before = termios.tcgetattr(self.slave)
-        env = dict(os.environ, HOME=tmp.name, TERM=os.getenv("TEST_TERM", "xterm-256color"))
+        env = dict(os.environ, GSETTINGS_BACKEND="keyfile", HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config", TERM=os.getenv("TEST_TERM", "xterm-256color"))
         self.proc = subprocess.Popen([ROOT/"install.sh", *(["--dry-run"] if preview else []), "--configs-only", *args],
                                      stdin=self.slave, stdout=self.slave, stderr=self.slave,
                                      env=env, cwd=tmp.name)
