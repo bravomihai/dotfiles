@@ -1,6 +1,0 @@
-syntax match DirectoryTypeScriptExt "\.\%(ts\|tsx\|mts\|cts\)$"
-syntax match DirectoryJavaScriptExt "\.\%(js\|jsx\|mjs\|cjs\)$"
-syntax match DirectoryConfigExt "\.\%(json\|yaml\|yml\|toml\)$"
-syntax match DirectoryMarkdownExt "\.md$"
-syntax match DirectoryHiddenDir "^\..*/$"
-syntax match DirectoryHiddenFile "^\.[^/]*$"

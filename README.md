@@ -104,12 +104,12 @@ ls /sys/class/power_supply
 ./install.sh --check
 ```
 
-## Existing desktop and recovery
+## Recovery
 
-The original top-level Stow directories remain in place for the existing PC. The new installer reads only `modules/` and `profiles/`. Changes to a legacy file after this migration snapshot do not update the new module. Compare them before switching. Avoid running the old Stow commands and the new installer on the same destinations.
+Every module lives under `modules/` and every preset under `profiles/`. The installer reads nothing else.
 
-1. Preview the desktop preset. Check the planned replacements, especially shell files, the Neovim lockfile and any new desktop dependencies.
-2. Run `./install.sh --profile desktop` to migrate by choice. Existing regular files and old links are backed up under `~/.local/state/dotfiles/backups/install-*/` with their relative paths. Old links in backups point to the original source. Leave that source in place.
+1. Preview first. Check the planned replacements, especially shell files, the Neovim lockfile and any new dependencies.
+2. Existing regular files and links are backed up under `~/.local/state/dotfiles/backups/install-*/` with their relative paths.
 3. Inspect changes with `./install.sh --check`. The selection file tracks the active plan and saved choices for other variants. Use explicit modules for other audits. Use `--configs-only` to skip system and package checks.
 4. To recover a file, inspect the backup and destination first. Detach the managed link, then copy its backup with `cp -a`. Stow failures trigger a best-effort rollback of home files. Package installation and system changes are separate, non-transactional steps.
 
