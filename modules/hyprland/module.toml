@@ -43,9 +43,8 @@ modules = ["rofi"]
 
 [options.media]
 name = "Audio and media"
-# sof-firmware: Intel SOF DSP firmware; without it modern Intel laptops have no sound card at all.
 # rtkit: lets PipeWire run with realtime priority (fewer crackles/dropouts).
-packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber", "pipewire-alsa", "sof-firmware", "rtkit"]
+packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber", "pipewire-alsa", "rtkit"]
 
 [options.qt]
 name = "Qt styling"
