@@ -21,6 +21,18 @@ if features.clipboard then vim.opt.clipboard:append("unnamedplus") end
 
 -- Plugins
 
+-- Runs before vim.pack.add so the hook also fires on first install.
+vim.api.nvim_create_autocmd("PackChanged", {
+    group = vim.api.nvim_create_augroup("UserPackHooks", { clear = true }),
+    callback = function(event)
+        local data = event.data
+        if data.spec.name == "markdown-preview.nvim" and (data.kind == "install" or data.kind == "update") then
+            -- Fetch the prebuilt preview server so Node is not needed at runtime.
+            vim.system({ "sh", "install.sh" }, { cwd = data.path .. "/app" }):wait()
+        end
+    end,
+})
+
 vim.pack.add({
     { src = "https://github.com/nvim-mini/mini.pick", version = "stable" },
     { src = "https://github.com/nvim-mini/mini.pairs", version = "stable" },
@@ -31,6 +43,23 @@ vim.pack.add({
 require("mini.pick").setup()
 require("mini.pairs").setup()
 require("gitsigns").setup()
+
+-- Markdown plugins load on the first markdown buffer.
+vim.pack.add({
+    { src = "https://github.com/MeanderingProgrammer/render-markdown.nvim" },
+    { src = "https://github.com/iamcco/markdown-preview.nvim" },
+}, { load = function() end })
+
+vim.api.nvim_create_autocmd("FileType", {
+    group = vim.api.nvim_create_augroup("UserMarkdownPlugins", { clear = true }),
+    pattern = "markdown",
+    once = true,
+    callback = function()
+        vim.cmd.packadd("render-markdown.nvim")
+        vim.cmd.packadd("markdown-preview.nvim")
+        require("render-markdown").setup({})
+    end,
+})
 
 -- Tree-sitter highlighting
 vim.api.nvim_create_autocmd("FileType", {
