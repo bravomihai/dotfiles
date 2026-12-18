@@ -1,6 +1,6 @@
 name = "Neovim"
 category = "Development"
-packages = ["neovim", "git", "ripgrep", "tree-sitter-cli"]
+packages = ["neovim", "git", "ripgrep", "tree-sitter-cli", "imagemagick", "mermaid-cli"]
 settings = ".config/nvim/dotfiles_options.lua"
 
 [options.python]

@@ -38,15 +38,29 @@ vim.pack.add({
     { src = "https://github.com/nvim-mini/mini.pairs", version = "stable" },
     { src = "https://github.com/nvim-treesitter/nvim-treesitter", version = "main" },
     { src = "https://github.com/lewis6991/gitsigns.nvim" },
+    { src = "https://github.com/OXY2DEV/markview.nvim" },
+    { src = "https://github.com/folke/snacks.nvim" },
 })
 
 require("mini.pick").setup()
 require("mini.pairs").setup()
 require("gitsigns").setup()
 
--- Markdown plugins load on the first markdown buffer.
+-- Markdown renders in the buffer; the node under the cursor stays raw in normal mode.
+require("markview").setup({
+    preview = {
+        hybrid_modes = { "n" },
+        linewise_hybrid_mode = true,
+    },
+})
+
+-- Images and mermaid diagrams render inline through the kitty graphics protocol.
+require("snacks").setup({
+    image = { enabled = true },
+})
+
+-- The browser preview is a fallback, so it loads on the first markdown buffer.
 vim.pack.add({
-    { src = "https://github.com/MeanderingProgrammer/render-markdown.nvim" },
     { src = "https://github.com/iamcco/markdown-preview.nvim" },
 }, { load = function() end })
 
@@ -55,9 +69,7 @@ vim.api.nvim_create_autocmd("FileType", {
     pattern = "markdown",
     once = true,
     callback = function()
-        vim.cmd.packadd("render-markdown.nvim")
         vim.cmd.packadd("markdown-preview.nvim")
-        require("render-markdown").setup({})
     end,
 })
 
