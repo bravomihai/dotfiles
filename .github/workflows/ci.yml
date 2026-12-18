@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  containers:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["archlinux:latest", "fedora:latest", "debian:stable"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: tests/ci.sh
