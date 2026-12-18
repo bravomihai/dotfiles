@@ -1,0 +1,363 @@
+# Installer design
+
+Status: **proposal**. Nothing below is implemented yet. It describes where `install.sh` and `installer/` should go next: **one repo that installs on any Linux distro**, for a desktop, a laptop and a headless Raspberry Pi 5.
+
+**Ground rule: distro-neutral by default.** The core (`catalog`, `resolve`, `apply`, modes, profiles, hosts) never names a distro or package manager. Everything distro-specific lives in exactly two places: package backends (§2) and initramfs adapters (§11). Arch is just one backend among `apt`, `dnf` and `pacman`, not the reference. The only Arch-specific text below describes the code as it is today.
+
+Each section has the same shape: **What**, **Why**, **Decisions**, **Open questions**.
+
+## Where we are today
+
+```mermaid
+flowchart LR
+    sh["install.sh<br/>pacman bootstrap of python"] --> main["main.py<br/>argparse, configure"]
+    main --> cat["catalog.py<br/>catalog, read, resolve → Plan"]
+    main --> boot["bootstrap.py<br/>packages, install: pacman/yay"]
+    main --> app["apply.py<br/>deploy_home via stow,<br/>deploy_system, detach"]
+    main --> pref["preferences.py<br/>gsettings"]
+    cat --> mods[("modules/*/module.toml<br/>home/ system/etc/ variants/")]
+    main --> prof[("profiles/*.toml")]
+    app --> state[("~/.local/state/dotfiles<br/>selection.json, backups/install-*")]
+```
+
+| Piece | Current behaviour | Limitation this doc addresses |
+| --- | --- | --- |
+| Variants | `desktop`, `laptop`, `generic`, hardcoded twice in `main.py` (`--variant` choices and the `if variant not in (...)` check in `configure`) | No `server`, no CPU arch awareness |
+| Packages | `install.sh` bootstraps with `pacman`; `configure` calls `pacman -Qq`; `bootstrap.install` runs `pacman -Syu` / `yay -S` | Arch only |
+| Profile choice | `--profile`, else menu with the last profile preselected | No per-host config, no auto-detect |
+| Home deploy | `deploy_home` backs up conflicts to `backups/install-*` and tracks them in the local `saved` dict, rolls back on failure | No way to undo a successful run |
+| Drift | `--check` exits 1 when `changes()` / `system_changes()` / packages are pending | Reports *that* something differs, not *what*, and can't resolve it |
+| Secrets | README says keep identity in `~/.gitconfig.local` by hand | Fine as is; §8 just writes down the rule |
+| OpenRGB | `modules/openrgb` ships an mkinitcpio hook hardcoding `i2c_piix4`; profile lives only in `/etc/openrgb` | AMD + mkinitcpio only, profile not in repo, activation manual |
+| Docker | `modules/docker` installs `docker`, `docker-compose` only | Service not enabled, user not in `docker` group |
+| Tests | `tests/test_installer.py`, `test_bootstrap.py`, `test_menu.py` (pytest, ~60 tests) | Not run in CI, no distro/VM coverage |
+
+## Target picture
+
+```mermaid
+flowchart TD
+    tStart(["install.sh"]) --> tHost{"profile?"}
+    tHost -->|"--profile"| tP
+    tHost -->|"hosts/#lt;hostname#gt;.toml"| tP
+    tHost -->|"auto-detect chassis/arch"| tP
+    tHost -->|"ask"| tP
+    tP["profile + variant + vars"] --> tFilter["filter modules by<br/>variant and arch"]
+    tFilter --> tDistro["detect distro<br/>/etc/os-release"]
+    tDistro --> tBackend["package backend<br/>pacman+yay · dnf · apt · configs-only"]
+    tBackend --> tPlan["resolve → Plan"]
+    tPlan --> tRun{"mode"}
+    tRun --> tApply["apply"]
+    tRun --> tCheck["--check / --diff"]
+    tRun --> tRestore["--restore"]
+    tRun --> tUnmanaged["--unmanaged / --adopt"]
+    tRun --> tSync["--sync, also from systemd timer"]
+```
+
+---
+
+## 1. CPU architecture gating and the `server` variant
+
+**What.** (CPU architecture, not Arch Linux.) Modules may declare `arch = ["x86_64"]` or `["aarch64"]` in `module.toml`. The installer asks the machine for its CPU type (Python's `platform.machine()`, same answer as `uname -m`). If that value isn't in the module's `arch` list, the module is hidden from the menu and rejected by `resolve`, the same way `variants` works now. Example: `cuda` with `arch = ["x86_64"]` disappears on the Pi, because the Pi answers `aarch64`. Add a fourth variant, `server`, meaning headless.
+
+**Why.** `cuda`, `openrgb`, `chatgpt`, `spotify`, `discord` etc. are meaningless (or uninstallable) on a Pi. Today nothing stops you selecting them.
+
+**Decisions.**
+- `arch` is a new key in `catalog.LISTS`, validated like `variants`, checked in `resolve.visit` next to the variant check, and also on options (`options_for`).
+- Missing `arch` means "any".
+- Variants move out of `main.py` into one constant (e.g. `catalog.VARIANTS`) so `argparse` and `configure` use the same list instead of two hardcoded copies.
+- `server` excludes every GUI/hardware module by *not* listing it in their `variants`; modules don't need a "not server" flag.
+
+**Open questions.**
+- Should variants become data (derived from `profiles/*.toml`) instead of a constant?
+- Do we need `armv7l` at all, or is the Pi strictly 64-bit?
+
+## 2. Distro-agnostic package backends
+
+**What.** Detect the distro with `platform.freedesktop_os_release()`: match `ID` first, then each entry of `ID_LIKE`. Pick a backend:
+
+| Backend | Matches | Install | Query installed | Extra sources |
+| --- | --- | --- | --- | --- |
+| `apt` | `debian`, `ubuntu`, `raspbian` | `apt-get install` | `dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n'`, keep `ii` lines | none |
+| `dnf` | `fedora`, `rhel` | `dnf install -y` | `rpm -qa --qf '%{NAME}\n'` | COPR, later maybe |
+| `pacman` | `arch`, `ID_LIKE=arch` | `pacman -Syu --needed` | `pacman -Qq` | AUR via `yay` (today's `bootstrap.install_yay`) |
+| `configs-only` | anything else | – | – | – |
+
+`packages` holds the common upstream name, not any one distro's spelling. Modules add per-distro maps only where a distro differs:
+
+```toml
+packages = ["fd", "ripgrep", "neovim"]
+
+[package_names.fedora]
+fd = "fd-find"
+
+[package_names.debian]
+fd = "fd-find"
+```
+
+**Why.** The Pi will likely run Debian / Raspberry Pi OS, and the server variant should work on any headless distro.
+
+**Decisions.**
+- A package with no mapping and no availability on the target distro → **warn and skip**, never abort the whole run. The summary lists skipped packages.
+- Backend-only sources move under the backend: today's top-level `aur = [...]` becomes `[extra.pacman] aur = [...]`, and the same shape later fits COPR or a PPA. Other backends report those packages as skipped.
+- Every backend is a peer implementing the same small interface (`detect`, `installed`, `install`, `name_for`). No backend is the default; with no match you get `configs-only`.
+- `install.sh` stops calling `pacman` directly: it only checks for `python3 >= 3.11` and prints the right install hint per distro.
+- `bootstrap.py` becomes the backend module (`bootstrap.packages` / `bootstrap.install` dispatch on the backend); `main.configure` stops calling `pacman -Qq` itself.
+- Unknown distro falls back to `configs-only` automatically.
+
+**Open questions.**
+- Map keyed by `ID` (`debian`) or by backend (`apt`)? Ubuntu vs Debian names rarely differ, so backend-level might be enough with `ID` overrides.
+- Does Debian stable's Python (3.11 on bookworm) stay good enough, or do we pin a floor in `install.sh`?
+- Should `apt` runs do `apt-get update` first every time?
+
+## 3. Server variant modules
+
+**What.** A `server` profile usable on any headless distro.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| `bash`, `git`, `nvim`, `tmux`, CLI tools | reuse | `nvim` options like `clipboard` (wl-clipboard) need `variants` excluding `server` |
+| `ssh-hardening` | new | drop-in `/etc/ssh/sshd_config.d/10-dotfiles.conf`: no password auth, no root login |
+| `firewall` | new | `nftables` ruleset, or `ufw` on Debian-likes; allow SSH + tailscale interface |
+| `auto-updates` | new | `unattended-upgrades` (apt) / `dnf-automatic` (dnf); rolling distros (pacman): none, report pending updates only |
+| `tailscale` | new | install + enable `tailscaled`; `tailscale up` stays manual (needs auth) |
+| `docker` / `podman` | fix + new | **actually enable the service and add the user to the `docker` group**; current `modules/docker` does neither |
+| `fail2ban` | new, optional | off by default if SSH is tailscale-only |
+| `journald` | new | `/etc/systemd/journald.conf.d/` with `SystemMaxUse=` to spare the SD card |
+| GUI/hardware modules | skip | hyprland, waybar, kitty, openrgb, cuda, … |
+| Pi extras | later | `log2ram`, temperature monitoring |
+
+Out of scope, just noted for later: AdGuard Home or Pi-hole as ad-blocking DNS served over tailscale, and Jellyfin.
+
+**Decisions.**
+- Adding a user to a group is a new manifest capability (e.g. `groups = ["docker"]`), run through `sudo usermod -aG`, shown in the plan like services are.
+- `system/` currently only allows `etc/` targets (`collect_files`). That stays; every server module above fits in `/etc`.
+- `deploy_system` installs everything mode `0644`. sshd drop-ins are fine with that; anything needing `0600` needs a per-file mode key.
+
+**Open questions.**
+- Docker or Podman as the default on the Pi?
+- nftables everywhere (one ruleset) vs ufw on Debian (friendlier)?
+- How does a firewall module avoid locking you out over SSH on first apply (apply with a rollback timer)?
+
+## 4. `--unmanaged` and `--adopt`
+
+**What.** `--unmanaged` scans `~/.config` (and top-level dotfiles in `~`) for entries that are not links into this checkout and not ignored, and lists them. `--adopt <name>` moves one into a new `modules/<name>/home/...`, writes a minimal `module.toml`, and links it back via the normal `deploy_home` path.
+
+**Why.** Config created by apps since the last time you looked never ends up in the repo unless you go hunting.
+
+**Decisions.**
+- Ignore list in a new `ignore.toml` at the repo root, glob patterns: caches, browser profiles, Electron app state (`discord/`, `Code/`…), anything with tokens.
+- Adopt **must refuse** secrets: ignore-listed paths, files matching secret-ish names (`*token*`, `*credentials*`, `*.key`, `auth*.json`), and files containing obvious key material. It's a hard refusal, not a warning.
+- Adopt never commits; you review `git status` yourself.
+
+**Open questions.**
+- Scan only `~/.config` or also `~/.local/share` and `~`?
+- Should adopt pick a category, or leave `category = "Other"`?
+
+## 5. `--restore`
+
+**What.** `--restore --list` shows previous runs; `--restore [timestamp]` (default: latest) undoes that run's home changes.
+
+**Why.** `deploy_home` already backs up every replaced file into `~/.local/state/dotfiles/backups/install-*`, but the only way back is the manual `cp -a` described in the README "Recovery" section.
+
+**Decisions.**
+- Persist the in-memory `saved` mapping from `deploy_home` as a manifest inside each backup dir (e.g. `manifest.json`: rel path → backup copy, plus the links/generated files that were created). Restore = remove what that run created, put back what it replaced.
+- Name backup dirs with a sortable timestamp instead of only `mkdtemp`'s random suffix.
+- Backups stay in `$XDG_STATE_HOME/dotfiles/backups` (default `~/.local/state`), never inside the repo: a `git clean -fdx` or a fresh clone would wipe them right when you need them. Today `apply.backup_dir` and `main.remember` hardcode `.local/state`; both should read `$XDG_STATE_HOME` first.
+- Home files only. Packages and `/etc` (backed up to `/var/backups-dotfiles.*` by `deploy_system`) are out of scope.
+- Refuse to overwrite a file that changed after the run; report it instead.
+
+**Open questions.**
+- Should restore also roll back `selection.json` to its pre-run state?
+- Prune old backups (keep last N)?
+
+## 6. Profile resolution
+
+**What.** Order of precedence:
+
+```mermaid
+flowchart LR
+    A["--profile flag"] -->|"else"| B["hosts/#lt;hostname#gt;.toml"]
+    B -->|"else"| C["auto-detect"]
+    C -->|"unsure"| D["ask, as today"]
+```
+
+`hosts/<hostname>.toml`:
+
+```toml
+profile = "desktop"
+extra = ["docker"]
+skip = ["chatgpt"]
+
+[vars]
+monitors = ["DP-1@2560x1440@165"]
+```
+
+Auto-detect:
+
+| Signal | Result |
+| --- | --- |
+| `hostnamectl chassis` is laptop/convertible, or `/sys/class/dmi/id/chassis_type` ∈ {8, 9, 10, 14, 31, 32}, or `/sys/class/power_supply/BAT*` exists | `laptop` |
+| `platform.machine() == "aarch64"` | `server` |
+| otherwise | `desktop` |
+
+| Machine | Profile |
+| --- | --- |
+| Desktop | desktop (`hosts/desktop.toml`) |
+| Laptop | laptop (`hosts/laptop.toml`) |
+| Pi | server (`hosts/pi.toml`) |
+
+**Decisions.**
+- `hosts/` is versioned; `[vars]` replaces things that are currently variant files, like `modules/hyprland/variants/*/home/.config/hypr/hardware.lua`, where they only differ by values.
+- Auto-detect never applies silently on a first run: it preselects in the menu, and noninteractive runs print which rule matched.
+
+**Open questions.**
+- How do `[vars]` reach config files: generated files like `dotfiles_options.lua` (already done for `settings`), or real templating?
+- Does `aarch64 → server` hold, or would a Pi ever run a desktop?
+
+## 7. `--diff`
+
+**What.** For each drifted item show what changed, then ask: keep repo or keep local.
+
+| Drift | Shown as | Keep repo | Keep local |
+| --- | --- | --- | --- |
+| Link replaced by a real file | unified diff file vs repo source | back up + relink | copy file into the module, relink |
+| `/etc` file differs (`system_changes`) | unified diff | reinstall from repo | copy into `system/` (sudo read) |
+| Missing link | listed | relink | detach from selection |
+| Missing package | listed | install | – (report only) |
+| Generated option file differs | unified diff | regenerate | – |
+
+**Why.** `--check` only says "exit 1". Editing an app's settings UI often replaces the symlink with a real file and you silently lose the link.
+
+**Decisions.**
+- `--diff` reuses `changes()` and `system_changes()` for detection; it's a reporting/resolving layer on top, not a second planner.
+- Noninteractive `--diff` only prints; resolving needs a terminal.
+
+**Open questions.**
+- Merge `--check` into `--diff --no-resolve` eventually, or keep both?
+
+## 8. Secrets
+
+**What.** Secrets stay out of the repo and out of the installer. Modules only point at optional local files that the user creates by hand, the way it already works today: git reads `~/.gitconfig.local`, bash sources `~/.config/bash/local.sh`.
+
+**Why.** Forcing a password manager on whoever uses this repo is overkill, and a brand-new machine won't have one installed anyway. Writing a local file by hand takes a minute.
+
+**Decisions.**
+- No password-manager integration for now (no `op inject`, no templates).
+- The installer never creates, reads or backs up into the repo anything from those local files. `--adopt` (§4) refuses them.
+- A module may ship a `*.example` file showing which keys to fill in; copying it is up to the user.
+
+**Open questions.**
+- Should `--check` print a one-line hint when an expected local file (e.g. `~/.gitconfig.local`) is missing, or stay silent?
+- Later, maybe: optional password-manager rendering. Out of scope for now.
+
+## 9. CI and testing
+
+**What.** Testing in layers, cheapest first:
+
+```mermaid
+flowchart LR
+    U["pytest<br/>every push"] --> C["containers<br/>archlinux · fedora · debian<br/>--dry-run per profile"]
+    C --> V["QEMU + cloud-init VM<br/>nightly / manual<br/>real install + --check"]
+    V --> R["real box<br/>hardware only"]
+```
+
+- GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers: run `pytest tests/` and `./install.sh --profile <p> --dry-run` for every profile valid on that distro.
+- Nightly / `workflow_dispatch`: QEMU VM booted with cloud-init, real install, then `systemctl is-active` for declared services and `./install.sh --check` must exit 0.
+- Locally: VM snapshots for risky changes (firewall, initramfs).
+
+**Decisions.**
+- Containers can't test systemd or initramfs; that's what the VM layer is for.
+- `--dry-run` must not need sudo or a TTY so it runs in CI as-is.
+
+**Open questions.**
+- aarch64 runners (GitHub's arm64 runners) for the Pi profile, or QEMU emulation?
+- Is the nightly VM worth the Actions minutes, or manual-only?
+
+## 10. Auto-sync by pull
+
+**What.** Every machine pulls; nothing ever pushes into a machine.
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub
+    participant T as systemd user timer
+    participant R as ~/dotfiles
+    participant N as notify
+    GH-->>T: Pi only: ntfy "poke" from an Action on push
+    T->>R: git fetch
+    alt behind AND clean tree AND tip signed by Mihail's key
+        R->>R: git pull --ff-only
+        R->>R: install.sh --sync (home only)
+        R->>N: desktop notification / ntfy to phone
+    else otherwise
+        R->>N: report why it skipped
+    end
+    Note over R,N: system/package changes reported as pending, never auto-sudo
+```
+
+| Machine | Trigger |
+| --- | --- |
+| Desktop, laptop | user timer: on boot, on resume, periodic |
+| Pi | ntfy poke from a GitHub Action on push, plus daily poll as safety net |
+
+**Decisions.**
+- Signature check uses `git verify-commit` with an `allowed_signers` file in the repo (the desktop doesn't have `gpg.ssh.allowedSignersFile` set yet, so that's a prerequisite).
+- Dirty tree or diverged branch → skip and notify, never stash or reset.
+- Never runs sudo. `--sync` already skips packages, `/etc` and services; anything pending there goes into the notification.
+
+**Open questions.**
+- Self-hosted ntfy on the Pi or ntfy.sh with a secret topic?
+- Does the poke need auth, or is "poke = just fetch now" harmless enough?
+
+## 11. Early RGB in the initramfs
+
+**What.** RGB must be off during the LUKS passphrase prompt, so OpenRGB has to run inside the initramfs. Keep that, make it portable.
+
+| Part | Today (`modules/openrgb`) | Proposed |
+| --- | --- | --- |
+| Unit | `system/etc/systemd/system/openrgb-early.service` | shared, unchanged idea |
+| Profile | only in `/etc/openrgb/` on the desktop, not in repo | shipped in the module, user-editable |
+| i2c driver | hardcoded `i2c_piix4` in `mkinitcpio-openrgb.conf` | detected: AMD → `i2c_piix4`, Intel → `i2c_i801` |
+| Initramfs tool | mkinitcpio hook only (`initcpio/install/openrgb_early`) | per-tool hooks: mkinitcpio, dracut, initramfs-tools |
+| Rebuild | manual (README) | installer rebuilds, or at least prompts to |
+
+**Decisions.**
+- OpenRGB "save to device" is **rejected**: unreliable and fails on this hardware.
+- The profile ships in the repo; `Configuration.json` / `OpenRGB.json` stay host-local if they contain device serials.
+- Chipset detection from `/proc/cpuinfo` vendor or PCI SMBus device, recorded in the plan summary.
+- Rebuilding the initramfs is a system change: shown in the plan, confirmed, never done by `--sync`.
+
+**Testing.** Inspect the built image (`lsinitcpio` / `lsinitrd` / `lsinitramfs`) for the binary, Qt offscreen plugin, unit and profile → VM with LUKS → real box, keeping the fallback initramfs as the escape hatch.
+
+**Open questions.**
+- Detect the initramfs tool by what's installed, or by distro?
+- Can the Qt offscreen plugin path (`/usr/lib/qt6/plugins/platforms/libqoffscreen.so`) be resolved instead of hardcoded?
+
+---
+
+## Suggested build order
+
+| # | Step | Unblocks |
+| --- | --- | --- |
+| 1 | CI: pytest + `--dry-run` in Debian, Fedora and Arch containers from day one (configs-only until §2 lands) | catches distro assumptions early |
+| 2 | Variants as one constant + `server` + CPU arch gating (§1) | Pi |
+| 3 | Package backends + name maps (§2); CI dry-runs now include packages | Pi |
+| 4 | Profile resolution + `hosts/` (§6) | per-machine runs without flags |
+| 5 | Server modules, docker fix first (§3) | Pi bring-up |
+| 6 | `--restore` (§5) | safer experimentation |
+| 7 | `--diff` (§7) | auto-sync confidence |
+| 8 | Auto-sync (§10) | hands-off machines |
+| 9 | `--unmanaged` / `--adopt` (§4) | repo hygiene |
+| 10 | Portable early RGB (§11) + VM CI layer (§9) | the laptop, other PCs |
+
+The Pi is blocked on steps 2 and 3.
+
+## Open questions (summary)
+
+- Variants as data or a constant?
+- Package maps keyed by distro `ID` or by backend?
+- Docker vs Podman on the Pi; nftables vs ufw; how to avoid SSH lockout on firewall apply.
+- `[vars]`: generated option files or real templates?
+- arm64 CI runners vs emulation; nightly VM or manual only.
+- ntfy self-hosted or ntfy.sh; auth on the poke.
+- Initramfs tool detection by installed binary or by distro.
