@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import termios
 import threading
 import time
 
@@ -304,4 +305,23 @@ def quiet_console(printk=Path("/proc/sys/kernel/printk"), run=subprocess.run):
     finally:
         if quiet is not None and quiet.returncode == 0:
             run(["sudo", "-n", "dmesg", "-n", level], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+@contextmanager
+def hold_keys(fd=0):
+    """While the steps run, keys you press don't echo (Enter would push the progress line down)
+    and are thrown away at the end instead of landing in the shell. Ctrl+C still works."""
+    try:
+        old = termios.tcgetattr(fd)
+    except (termios.error, OSError, ValueError):
+        yield
+        return
+    new = termios.tcgetattr(fd)
+    new[3] &= ~(termios.ECHO | termios.ICANON)
+    termios.tcsetattr(fd, termios.TCSANOW, new)
+    try:
+        yield
+    finally:
+        termios.tcflush(fd, termios.TCIFLUSH)
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
 

@@ -525,7 +525,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if sys.stdin.isatty() and root:
             progress.sudo_keepalive()
         try:
-            with progress.quiet_console() if root else contextlib.nullcontext():
+            with progress.hold_keys(), progress.quiet_console() if root else contextlib.nullcontext():
                 apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
                             user_units, groups, reporter, helper)
         except BaseException as error:

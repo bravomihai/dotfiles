@@ -169,3 +169,26 @@ class QuietConsoleTests(unittest.TestCase):
             self.assertFalse(progress.on_text_console())
         with mock.patch.object(progress.os, "ttyname", side_effect=OSError):
             self.assertFalse(progress.on_text_console())
+
+
+class HoldKeysTests(unittest.TestCase):
+    def test_no_echo_during_steps_and_input_dropped_after(self):
+        import os, pty, termios
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        before = termios.tcgetattr(slave)
+        with progress.hold_keys(slave):
+            flags = termios.tcgetattr(slave)[3]
+            self.assertFalse(flags & termios.ECHO)
+            self.assertTrue(flags & termios.ISIG)
+            os.write(master, b"\n\n")
+        self.assertEqual(termios.tcgetattr(slave), before)
+        os.set_blocking(slave, False)
+        with self.assertRaises(BlockingIOError):
+            os.read(slave, 10)
+
+    def test_not_a_terminal(self):
+        with tempfile.TemporaryFile() as f, progress.hold_keys(f.fileno()):
+            pass
+
