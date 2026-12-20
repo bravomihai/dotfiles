@@ -64,7 +64,8 @@ class HookTests(unittest.TestCase):
         for path in HOOKS.rglob("*"):
             if path.is_file():
                 with self.subTest(str(path.relative_to(HOOKS))):
-                    shell = "bash" if path.name == "openrgb_early" else "sh"
+                    # mkinitcpio and dracut source their files with bash; initramfs-tools runs POSIX sh.
+                    shell = "sh" if "initramfs-tools" in path.parts else "bash"
                     proc = subprocess.run([shell, "-n", path], capture_output=True, text=True)
                     self.assertEqual(proc.returncode, 0, proc.stderr)
 
