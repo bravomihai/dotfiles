@@ -33,7 +33,7 @@ users:
 packages: [git, rsync]
 CLOUD
 cloud-localds "$work/seed.iso" "$work/user-data"
-qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -nographic -daemonize -pidfile "$work/pid" \
+qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -display none -daemonize -pidfile "$work/pid" \
     -drive file="$work/disk.qcow2",if=virtio -drive file="$work/seed.iso",if=virtio,format=raw \
     -nic user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22 -serial file:"$work/console.log"
 
