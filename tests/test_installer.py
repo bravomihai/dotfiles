@@ -439,6 +439,31 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(source.read_text(), "local wins\n")
         self.assertTrue(conf.is_symlink())
 
+    def test_system_diff_batches_only_selected_files_and_rebuilds_once(self):
+        import diff
+        import initramfs
+        from catalog import Plan
+        a, b, c = [self.home / name for name in ("unit", "hook", "skipped")]
+        a.write_text("local")
+        src = self.home / "source"
+        src.write_text("repo")
+        files = dict.fromkeys((a, b, c), src)
+        image = initramfs.TOOLS[0]
+        with patch("diff.deploy_system") as deploy, patch("diff.command") as command, \
+                patch("diff.reload_running") as reload:
+            result = diff.run(Plan("desktop"), self.home, files,
+                              ask=lambda item, _: "s" if item.rel == c else "r", out=lambda *_: None,
+                              image_tool=image, feeds_image={a.relative_to("/"), b.relative_to("/")},
+                              reloads={a: ["chosen"], c: ["skipped"]})
+            self.assertEqual(result, 1)
+            deploy.assert_called_once_with({a: src, b: src})
+            reload.assert_called_once_with({"chosen"})
+            command.assert_called_once_with(*image.rebuild)
+            diff.run(Plan("desktop"), self.home, files, ask=lambda *_: "s", out=lambda *_: None,
+                     image_tool=image, feeds_image={a.relative_to("/")})
+            self.assertEqual(deploy.call_count, 1)
+            self.assertEqual(command.call_count, 1)
+
     def test_generated_cannot_keep_local_and_skip_counts(self):
         import diff
         plan = self.plan("nvim")

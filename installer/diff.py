@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from apply import changes, deploy_home, deploy_system
+from apply import changes, deploy_home, deploy_system, reload_running, run as command
 from catalog import ROOT
 
 
@@ -73,9 +73,6 @@ def collect(plan, home, system):
 
 
 def keep_repo(item, plan, home):
-    if item.kind.startswith("system"):
-        deploy_system({item.rel: item.src}, set())
-        return
     sub = copy(plan)
     sub.links = {item.rel: plan.links[item.rel]} if item.rel in plan.links else {}
     sub.generated = {item.rel: plan.generated[item.rel]} if item.rel in plan.generated else {}
@@ -91,9 +88,10 @@ def keep_local(item, plan, home):
     keep_repo(item, plan, home)
 
 
-def run(plan, home, system, ask=None, out=print):
+def run(plan, home, system, ask=None, out=print, *, image_tool=None, feeds_image=(), reloads=None):
     """Print every drift; with ask, resolve each one. Returns the exit status."""
     drift = collect(plan, home, system)
+    selected = {}
     left = 0
     for item in drift:
         out(f"── {item.label} ({item.kind})")
@@ -103,12 +101,22 @@ def run(plan, home, system, ask=None, out=print):
             continue
         names = {"r": "keep repo", "l": "keep local", "s": "skip"}
         answer = ask(item, " / ".join(f"[{c}] {names[c]}" for c in item.choices))
-        if answer == "r":
+        if answer == "r" and item.kind.startswith("system"):
+            selected[item.rel] = item.src
+        elif answer == "r":
             keep_repo(item, plan, home)
         elif answer == "l" and "l" in item.choices:
             keep_local(item, plan, home)
         else:
             left += 1
+    if selected:
+        # Apply the approved subset once, after all prompts. Skipped files have no side effects.
+        deploy_system(selected)
+        units = {unit for dest in selected for unit in (reloads or {}).get(dest, ())}
+        if units:
+            reload_running(units)
+        if image_tool and any(dest.relative_to("/") in feeds_image for dest in selected):
+            command(*image_tool.rebuild)
     if ask is not None and left:
         out(f"{left} item(s) left as they are.")
     return 1 if left else 0

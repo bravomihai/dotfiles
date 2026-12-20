@@ -514,8 +514,11 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print("Already up to date.")
         return
     if args.diff:
-        ask = drift.prompt if sys.stdin.isatty() and sys.stdout.isatty() else None
-        return drift.run(plan, home, system, ask) or (1 if packages_pending or services or groups or user_units else 0)
+        ask = drift.prompt if not args.dry_run and sys.stdin.isatty() and sys.stdout.isatty() else None
+        reloads = {dest: items[src.relative_to(ROOT / "modules").parts[0]].get("reload", ())
+                   for dest, src in system.items()}
+        left = drift.run(plan, home, system, ask, image_tool=image_tool, feeds_image=feeds_image, reloads=reloads)
+        return left or int(bool(packages_pending or services or groups or user_units or desktop))
     if args.check:
         return 1
     if args.dry_run:
