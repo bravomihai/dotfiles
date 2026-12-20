@@ -153,6 +153,18 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.proc.wait(3), 0)
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
 
+    def test_confirm_offers_full_output(self):
+        self.launch("bash", "--profile", "generic", preview=False)
+        self.until(b"Space toggle")
+        os.write(self.master, b"\r")
+        self.until(b"v = yes with full output")
+        os.write(self.master, b"v")
+        output = self.until(b"Done.")
+        self.assertIn(b"Home changes", output)
+        self.assertIn(b"==> Home files", output)
+        self.assertNotIn("✓".encode(), output)
+        self.assertEqual(self.proc.wait(3), 0)
+
 
 class DependencyTests(unittest.TestCase):
     def test_explicit_and_automatic_rofi(self):

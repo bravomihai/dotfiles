@@ -71,7 +71,7 @@ In a terminal the plan is a short summary, every question comes first (the plan,
 
 Package manager output goes to `~/.local/state/dotfiles/logs/install-<time>.log` (the last 20 runs are kept). If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus.
 
-`-v` (`--verbose`) shows the full plan and all output, with every prompt where the tools put it. Runs whose output isn't a terminal (pipes, CI, the auto-sync timer) are always verbose.
+`-v` (`--verbose`) shows the full plan and all output, with every prompt where the tools put it. You can also pick it at the confirmation: `v` applies with full output. Runs whose output isn't a terminal (pipes, CI, the auto-sync timer) are always verbose.
 
 ## Sync after pulling changes
 

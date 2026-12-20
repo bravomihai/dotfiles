@@ -447,8 +447,13 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if blocked:
         raise ValueError("Unmet requirements. Nothing was changed.")
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
-        if not menu.confirm(bool(nav.index)):
+        answer = menu.confirm(bool(nav.index), offer_verbose=quiet)
+        if not answer:
             raise SystemExit("Cancelled.")
+        if answer == "v":
+            # The full plan you skipped, then the run with every line of output.
+            quiet = False
+            print(*summary, sep="\n")
     reporter = progress.configure(not quiet, state_dir(home))
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
         # Every question comes before the first step, so a quiet run never stops halfway.
