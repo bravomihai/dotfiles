@@ -44,27 +44,6 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(state.handle(10, 5), ["laptop"])
 
 
-class BlockedTests(unittest.TestCase):
-    def test_select_all_skips_modules_waiting_for_a_file(self):
-        items = catalog()
-        keys = ["bash", "ssh-hardening", "autosync-poke"]
-        tree = ModuleTree(items, "server", keys, [], blocked={"ssh-hardening": ".ssh/authorized_keys"})
-        tree.handle(ord("a"), 10)
-        self.assertIn("bash", tree.chosen)
-        self.assertIn("autosync-poke", tree.chosen)
-        self.assertNotIn("ssh-hardening", tree.chosen)
-        row = next(i for i, r in enumerate(tree.rows) if r.module == "ssh-hardening")
-        self.assertIn("needs ~/.ssh/authorized_keys first", tree.describe(row)[0])
-        tree.cursor = row
-        tree.handle(32, 10)
-        self.assertIn("ssh-hardening", tree.chosen)
-
-    def test_line_mode_select_all_skips_them_too(self):
-        state = Selection(["bash", "ssh-hardening"], set(), skip={"ssh-hardening"})
-        state.handle(ord("a"), 5)
-        self.assertEqual(state.chosen, {"bash"})
-
-
 class TerminalTests(unittest.TestCase):
     def launch(self, *args, preview=True):
         tmp = tempfile.TemporaryDirectory()

@@ -36,9 +36,7 @@ class Scrollable:
 
 
 class ModuleTree(Scrollable):
-    def __init__(self, items, variant, available, defaults, saved=None, blocked=None):
-        # module -> home file it needs first: shown on its row, skipped by "select all"
-        self.blocked = blocked or {}
+    def __init__(self, items, variant, available, defaults, saved=None):
         self.items = {k: {**v, "options": options_for(v, variant)} for k, v in items.items()}
         self.variant = variant
         self.available = list(available)
@@ -130,9 +128,6 @@ class ModuleTree(Scrollable):
             name = item["name"]
             if len(row.path) == 1:
                 name = f"{item.get('category', 'Other')} / {name}"
-            if key in self.blocked:
-                role = "muted" if key not in self.chosen else role
-                name += f"  · needs ~/{self.blocked[key]} first"
             elif key != name.lower():
                 name += f"  · {key}"
         else:
@@ -221,7 +216,7 @@ class ModuleTree(Scrollable):
                 if row.option:
                     selection.update(keys)
                 else:
-                    selection.update(k for k in keys if k not in self.plan.modules and k not in self.blocked)
+                    selection.update(k for k in keys if k not in self.plan.modules)
             else:
                 selection.difference_update(keys)
             self.refresh()

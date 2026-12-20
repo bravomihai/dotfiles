@@ -317,6 +317,11 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if profile and interactive and saved.get("profile", profile) == profile:
         initial = saved.get("roots", initial)
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
+    # Modules that need a hand-made home file first (an SSH key, the ntfy topic) stay out of the menu
+    # and the profile until it exists; the full plan in the log says so. Typed names still report it.
+    waiting = {k: rel for k, v in items.items() for rel in v.get("requires", [])
+               if k not in args.modules and unmet({rel: k}, home)}
+    roots = [r for r in roots if r not in waiting]
     # Saved picks this machine can no longer install drop out with a note; typed module names still fail loudly.
     gone = [r for r in roots if r not in args.modules and not usable(items, r, variant)]
     dropped += [r for r in gone if r not in dropped]
@@ -324,11 +329,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     chooser = None
     if interactive:
         # Only modules that fully resolve here (dependencies included), so "select all" can't fail.
-        nav.blocked = {k: rel for k, v in items.items() for rel in v.get("requires", [])
-                       if unmet({rel: k}, home)}
-        labels = {k: f"{v.get('category', 'Other')} / {v['name']}"
-                     + (f"  (needs ~/{nav.blocked[k]} first)" if k in nav.blocked else "")
-                  for k, v in items.items() if usable(items, k, variant)}
+        labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
+                  if k not in waiting and usable(items, k, variant)}
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():
@@ -387,6 +389,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Not available here:", ", ".join(dropped), keep=True)
     elif gone:
         report("Not available here, left out:", ", ".join(gone), keep=True)
+    # Kept out of the menu and the short plan; the full plan (and so the log) names them.
+    for key in waiting:
+        if key in initial or (interactive and profile and usable(items, key, variant)):
+            report(f"Blocked: {key} (create ~/{waiting[key]} first, then run the installer again)")
     if args.sync:
         report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings", keep=True)
     chosen = [k for k in plan.modules if k in roots and (not scope or k in scope)]

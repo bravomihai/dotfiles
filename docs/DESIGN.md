@@ -375,7 +375,7 @@ The Pi is blocked on steps 2 and 3.
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
-| SSH lockout | `requires = [".ssh/authorized_keys"]` blocks the whole run | hard stop beats a warning |
+| SSH lockout | `requires = [".ssh/authorized_keys"]`: the module isn't offered (menu or profile) until the file exists, and the full plan/log lists it as blocked; typing the module name still stops the run | hard stop beats a warning, and a menu entry you can't use is noise |
 | Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
 | `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
