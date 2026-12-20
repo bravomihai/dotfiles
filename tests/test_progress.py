@@ -86,13 +86,27 @@ class ReporterTests(unittest.TestCase):
         self.assertIn("==> Packages", self.out.getvalue())
         self.assertIn("Backup: x", self.out.getvalue())
 
+    def test_every_run_logs_plan_and_points_latest_at_it(self):
+        for verbose in (True, False):
+            reporter = progress.configure(verbose, self.log.parent.parent, ["Variant: desktop", "Packages: 3"])
+            reporter.stream = self.out
+            with reporter.stage("Packages"):
+                reporter.run(["sh", "-c", "exit 0"])
+            reporter.finish()
+            latest = (self.log.parent / "latest.log").read_text()
+            self.assertIn("Variant: desktop", latest)
+            self.assertIn("==> Packages", latest)
+            self.assertIn("Result: ok", latest)
+            self.assertIn("verbose" if verbose else "quiet", latest)
+        progress.configure(True)
+
     def test_old_logs_are_pruned(self):
         logs = self.log.parent
         logs.mkdir(parents=True)
         for n in range(30):
             (logs / f"install-2026010{n:02d}.log").touch()
         progress.configure(False, logs.parent)
-        self.assertEqual(len(list(logs.glob("install-*.log"))), progress.KEEP_LOGS - 1)
+        self.assertEqual(len(list(logs.glob("install-*.log"))), progress.KEEP_LOGS)
         progress.configure(True)
 
 

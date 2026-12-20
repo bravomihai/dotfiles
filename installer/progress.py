@@ -40,13 +40,14 @@ class Reporter:
     # -- messages ---------------------------------------------------------
     def say(self, text):
         """Something the person should see once: printed now, or after the steps in quiet mode."""
+        self._write_log(text)
         if self.verbose:
             print(text, file=self.stream, flush=True)
         else:
             self.notes.append(text)
-            self._write_log(text)
 
-    def finish(self):
+    def finish(self, error=None):
+        self._write_log(f"Result: failed: {error}" if error else "Result: ok")
         for text in self.notes:
             print(text, file=self.stream)
         self.notes.clear()
@@ -68,6 +69,7 @@ class Reporter:
     @contextmanager
     def stage(self, title):
         if self.verbose:
+            self._write_log(f"==> {title}")
             print(f"==> {title}", file=self.stream, flush=True)
             yield Step(self, title)
             return
@@ -108,10 +110,13 @@ class Reporter:
 
     # -- commands ---------------------------------------------------------
     def run(self, args, parse=None, **kwargs):
-        if self.verbose:
-            subprocess.run(args, check=True, **kwargs)
-            return
         self._write_log("$ " + " ".join(map(str, args)))
+        if self.verbose:
+            # The terminal keeps the tool's own output and prompts; the log records what ran and how it ended.
+            result = subprocess.run(args, **kwargs)
+            self._write_log(f"exit {result.returncode}")
+            result.check_returncode()
+            return
         tail = deque(maxlen=TAIL)
         env = dict(kwargs.pop("env", None) or os.environ, DEBIAN_FRONTEND="noninteractive")
         with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -227,18 +232,31 @@ def parse_lines(step, line):
 current = Reporter()
 
 
-def configure(verbose, state=None):
-    """Set up this run's reporter. Quiet runs log under <state>/logs."""
+def configure(verbose, state=None, plan=()):
+    """Set up this run's reporter and its log under <state>/logs (latest.log points at it).
+
+    The log starts with the command and the full plan, so a person or an agent
+    can read what was asked, what ran and how it ended without the terminal.
+    """
     global current
     log = None
-    if not verbose and state is not None:
+    if state is not None:
         logs = Path(state) / "logs"
-        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
         log = logs / f"install-{stamp}.log"
         if logs.is_dir():
             for old in sorted(logs.glob("install-*.log"))[:-KEEP_LOGS + 1]:
                 old.unlink()
     current = Reporter(verbose, log)
+    if log is not None:
+        current._write_log(f"# {datetime.now().isoformat(timespec='seconds')} {' '.join(sys.argv)}")
+        current._write_log("# mode: " + ("verbose (tool output went to the terminal; commands and exit codes are here)"
+                                         if verbose else "quiet (all tool output is here)"))
+        for line in plan:
+            current._write_log(line)
+        latest = log.parent / "latest.log"
+        latest.unlink(missing_ok=True)
+        latest.symlink_to(log.name)
     return current
 
 

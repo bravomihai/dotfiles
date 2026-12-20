@@ -454,7 +454,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             # The full plan you skipped, then the run with every line of output.
             quiet = False
             print(*summary, sep="\n")
-    reporter = progress.configure(not quiet, state_dir(home))
+    reporter = progress.configure(not quiet, state_dir(home), summary)
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
         # Every question comes before the first step, so a quiet run never stops halfway.
         helper = bootstrap.review_helper(Path(tmp)) if quiet and request.helper else None
@@ -463,8 +463,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         try:
             apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
                         user_units, groups, reporter, helper)
-        finally:
-            reporter.finish()
+        except BaseException as error:
+            reporter.finish(error or type(error).__name__)
+            raise
+        reporter.finish()
     if services and inactive(services):
         if not kernel_replaced():
             raise ValueError("Check systemd service status")
