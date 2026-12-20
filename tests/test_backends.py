@@ -1,6 +1,7 @@
 """Backend selection and package translation. Nothing here runs a package manager."""
 from pathlib import Path
 import sys
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -122,3 +123,29 @@ class GatingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AptBackportsTests(unittest.TestCase):
+    def test_backports_only_names_dropped_from_index(self):
+        apt = next(b for b in bootstrap.BACKENDS if b.name == "apt")
+
+        def fake(cmd, **kw):
+            out = {"apt-cache": "hyprland\nlibxkbcommon0\nkitty\n",
+                   "apt-get": "trixie\t/lists/main\ntrixie-backports\t/lists/bpo\n"}.get(cmd[0])
+            if out is None:
+                out = {"/lists/main": "Package: kitty\nPackage: libxkbcommon0\n",
+                       "/lists/bpo": "Package: hyprland\nPackage: libxkbcommon0\n"}[cmd[-1]]
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        with patch("bootstrap.subprocess.run", side_effect=fake):
+            self.assertEqual(apt.index(), {"kitty", "libxkbcommon0"})
+
+    def test_unreadable_lists_skip_nothing(self):
+        apt = next(b for b in bootstrap.BACKENDS if b.name == "apt")
+
+        def fake(cmd, **kw):
+            if cmd[0] == "apt-cache":
+                return subprocess.CompletedProcess(cmd, 0, "hyprland\n", "")
+            raise OSError
+        with patch("bootstrap.subprocess.run", side_effect=fake):
+            self.assertEqual(apt.index(), {"hyprland"})

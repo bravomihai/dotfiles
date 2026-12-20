@@ -45,7 +45,10 @@ class Backend:
             return None
         if proc.returncode:
             return None
-        return set(proc.stdout.split()) or None
+        names = set(proc.stdout.split())
+        if self.name == "apt":
+            names -= _apt_backports_only()
+        return names or None
 
     def name_for(self, package, names):
         """names: {key: {package: name or False}} merged from manifests."""
@@ -59,6 +62,32 @@ class Backend:
         if packages:
             flags = [self.yes_flag] if os.environ.get("DOTFILES_ASSUME_YES") == "1" else []
             run(*self.install_cmd, *flags, *sorted(packages))
+
+
+def _apt_backports_only():
+    """Names only a *-backports suite has (e.g. Hyprland on Debian 13).
+
+    apt-cache lists them, but installing one pulls backports dependencies
+    that apt-get won't select by itself, so the whole transaction fails.
+    They are skipped and reported like any other missing package.
+    """
+    try:
+        targets = subprocess.run(
+            ("apt-get", "indextargets", "--format", "$(SUITE)\t$(FILENAME)", "Created-By: Packages"),
+            capture_output=True, text=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    stable, backports = set(), set()
+    for line in targets.splitlines():
+        suite, _, filename = line.partition("\t")
+        try:
+            text = subprocess.run(("/usr/lib/apt/apt-helper", "cat-file", filename),
+                                  capture_output=True, text=True, timeout=60, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            return set()
+        names = {l[9:].strip() for l in text.splitlines() if l.startswith("Package: ")}
+        (backports if suite.endswith("-backports") else stable).update(names)
+    return backports - stable
 
 
 BACKENDS = (
