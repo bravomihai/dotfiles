@@ -16,6 +16,9 @@ sys.path.insert(0, str(ROOT / "installer"))
 from menu import Selection, _row
 from catalog import catalog, resolve
 from module_tree import ModuleTree
+import progress
+# Assertions use the Unicode set whatever terminal runs the tests.
+progress.GLYPHS = progress.glyphs("xterm-256color")
 
 
 class SelectionTests(unittest.TestCase):
@@ -84,7 +87,7 @@ class TerminalTests(unittest.TestCase):
         self.until(b"(*) laptop")
         os.write(self.master, b"\r")
         self.until(b"Modules")
-        self.until(b"[ ] System / Auto-sync: pull")
+        self.until(b"] System  ")
         os.write(self.master, b"q")
         self.until(b"Cancelled.")
         self.assertEqual(self.proc.wait(3), 1)
@@ -101,14 +104,14 @@ class TerminalTests(unittest.TestCase):
 
     def test_feature_back_and_review(self):
         self.launch("hyprland", "nvim", "-i", preview=False)
-        self.until(b"Desktop / Hyprland")
+        self.until(b"[x] Hyprland")
         # Clear Hyprland features, collapse, edit Neovim on this same screen.
         os.write(self.master, b"ljn hhjljnj")
         self.until(b"TypeScript")
         os.write(self.master, b" \r")
         self.until(b"Go ahead?")
         os.write(self.master, b"\x1b")
-        self.until(b"Desktop / Hyprland")
+        self.until(b"[x] Hyprland")
         self.until(b"TypeScript")
         os.write(self.master, b"q")
         self.assertEqual(self.proc.wait(3), 1)
@@ -154,6 +157,50 @@ class TerminalTests(unittest.TestCase):
         self.assertIn("✓ User files".encode(), output)
         self.assertEqual(self.proc.wait(3), 0)
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
+
+
+class SectionTests(unittest.TestCase):
+    def setUp(self):
+        self.items = catalog()
+        self.tree = ModuleTree(self.items, "desktop", list(self.items), ["bash", "git"], grouped=True)
+
+    def test_starts_with_closed_sections_only(self):
+        rows = [self.tree.describe(i)[0] for i in range(len(self.tree.rows))]
+        self.assertTrue(all(r.section for r in self.tree.rows), rows)
+        self.assertEqual([r.section for r in self.tree.rows][:4], ["Shell", "Development", "Desktop", "System"])
+        shell = rows[0]
+        self.assertRegex(shell, r"^▸ \[-\] Shell +2/\d+$")
+        self.assertNotIn("Bash", "".join(rows))
+
+    def test_open_section_lists_modules_by_name_without_category(self):
+        tree = self.tree
+        tree.cursor = 0
+        tree.handle(curses.KEY_RIGHT, 40)
+        names = [tree.describe(i)[0] for i, r in enumerate(tree.rows) if not r.section]
+        self.assertTrue(names and all("Shell /" not in n for n in names), names)
+        self.assertEqual(names, sorted(names, key=lambda n: n.split("] ", 1)[1].casefold()))
+        # Modules stay closed: no packages or options until one is opened.
+        self.assertFalse(any(r.package or r.option for r in tree.rows))
+        tree.cursor = 1
+        tree.handle(curses.KEY_LEFT, 40)
+        self.assertEqual(tree.cursor, 0)
+
+    def test_space_on_a_section_ticks_all_then_none(self):
+        tree = self.tree
+        shell = [k for k, v in self.items.items() if v.get("category") == "Shell" and k in tree.available
+                 and k not in tree.plan.required_by]
+        tree.cursor = 0
+        tree.handle(32, 40)
+        self.assertTrue(set(shell) <= set(tree.plan.modules))
+        self.assertTrue(tree.describe(0)[0].startswith("▸ [x] Shell"))
+        tree.handle(32, 40)
+        self.assertFalse(set(shell) & tree.chosen)
+        self.assertTrue(tree.describe(0)[0].startswith("▸ [ ] Shell "))
+
+    def test_console_arrows_are_ascii(self):
+        self.addCleanup(setattr, progress, "GLYPHS", progress.GLYPHS)
+        progress.GLYPHS = progress.glyphs("linux")
+        self.assertTrue(self.tree.describe(0)[0].startswith("> "))
 
 
 class DependencyTests(unittest.TestCase):

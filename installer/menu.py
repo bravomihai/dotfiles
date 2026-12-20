@@ -45,10 +45,10 @@ class Navigation:
             except Back:
                 self.path = self.path[:max(0, self.index - 1)]
 
-    def modules(self, items, variant, available, defaults):
+    def modules(self, items, variant, available, defaults, grouped=False):
         page = (self.scope, "modules", tuple(available))
         if page not in self.states:
-            self.states[page] = ModuleTree(items, variant, available, defaults, self.saved)
+            self.states[page] = ModuleTree(items, variant, available, defaults, self.saved, grouped)
         state = self.states[page]
         roots = _display(f"Modules · {variant}", None, state, bool(self.index))
         self.path = self.path[:self.index] + [page]

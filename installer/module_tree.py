@@ -4,6 +4,10 @@ from collections import Counter
 from dataclasses import dataclass
 
 from catalog import module_packages, resolve, reasons, options_for
+import progress
+
+# Menu sections, from each module's `category`; others follow alphabetically.
+SECTIONS = ("Shell", "Development", "Desktop", "System")
 
 
 @dataclass(frozen=True)
@@ -15,6 +19,8 @@ class Row:
     children: bool
     # Set on the read-only package lines under a module: (name here, status, modules needing it).
     package: tuple | None = None
+    # Set on a section row (a category); its modules show only while it is open.
+    section: str | None = None
 
 
 class Scrollable:
@@ -39,7 +45,7 @@ class Scrollable:
 
 
 class ModuleTree(Scrollable):
-    def __init__(self, items, variant, available, defaults, saved=None):
+    def __init__(self, items, variant, available, defaults, saved=None, grouped=False):
         self.items = {k: {**v, "options": options_for(v, variant)} for k, v in items.items()}
         self.variant = variant
         self.available = list(available)
@@ -56,6 +62,9 @@ class ModuleTree(Scrollable):
         uses = Counter(common for rows in self.packages.values() for common in {row[0] for row in rows})
         self.users = {common: sorted(k for k, rows in self.packages.items() if common in {r[0] for r in rows})
                       for common, n in uses.items() if n > 1}
+        # The full menu groups modules into sections that start closed; a menu of a few named
+        # modules (install.sh nvim -i) lists them directly.
+        self.grouped = grouped
         self.open = set()
         self.cursor = self.top = 0
         self.rows = []
@@ -113,26 +122,51 @@ class ModuleTree(Scrollable):
                 append(path + (suffix,), child, opt, indent + ("└─ " if last else "├─ "),
                        indent + ("   " if last else "│  "))
 
-        # Keep the catalog intact. Shared dependencies live under each
-        # requesting branch and return in catalog order when released.
-        for key in self.available:
-            if key not in self.plan.required_by:
-                append((key,), key)
+        # Shared dependencies live under each requesting branch and return
+        # to their section when released.
+        if not self.grouped:
+            for key in self.available:
+                if key not in self.plan.required_by:
+                    append((key,), key)
+        for section, keys in self.sections().items() if self.grouped else ():
+            path = ("section:" + section,)
+            self.rows.append(Row(path, "", "", None, True, section=section))
+            if path not in self.open:
+                continue
+            for i, key in enumerate(keys):
+                last = i == len(keys) - 1
+                append((key,), key, None, "└─ " if last else "├─ ", "   " if last else "│  ")
         indices = {r.path: i for i, r in enumerate(self.rows)}
         while focus and focus not in indices:
             focus = focus[:-1]
         self.cursor = indices.get(focus, min(self.cursor, len(self.rows) - 1))
         self.keys = list(range(len(self.rows)))
 
+    def sections(self):
+        """Top-level modules by section, sorted by name; modules something else requires sit under it."""
+        groups = {}
+        for key in self.available:
+            if key not in self.plan.required_by:
+                groups.setdefault(self.items[key].get("category", "Other"), []).append(key)
+        order = sorted(groups, key=lambda s: (SECTIONS.index(s) if s in SECTIONS else len(SECTIONS), s))
+        return {s: sorted(groups[s], key=lambda k: self.items[k]["name"].casefold()) for s in order}
+
     def describe(self, i):
         row = self.rows[i]
+        if row.section:
+            keys = self.sections()[row.section]
+            chosen = sum(k in self.chosen for k in keys)
+            mark = "[x]" if chosen == len(keys) else "[ ]" if not chosen else "[-]"
+            arrow = progress.GLYPHS["open" if row.path in self.open else "closed"]
+            width = max(map(len, self.sections()))
+            return f"{arrow} {mark} {row.section:<{width}}  {chosen}/{len(keys)}", "normal"
         if row.package:
             name, status, users = row.package
             count = f" ({len(users)})" if users else ""
             return f"{row.prefix}  {name}{count}  · {status}", "muted"
         key, opt = row.module, row.option
         item = self.items[key]
-        arrow = ("▾" if row.path in self.open else "▸") if row.children else " "
+        arrow = progress.GLYPHS["open" if row.path in self.open else "closed"] if row.children else " "
         role = "normal"
         if opt is None:
             why = reasons(self.plan, key)
@@ -143,9 +177,7 @@ class ModuleTree(Scrollable):
             else:
                 mark = "[ ]"
             name = item["name"]
-            if len(row.path) == 1:
-                name = f"{item.get('category', 'Other')} / {name}"
-            elif key != name.lower():
+            if len(row.path) > 1 and key != name.lower():
                 name += f"  · {key}"
         else:
             spec = item["options"][opt]
@@ -169,10 +201,12 @@ class ModuleTree(Scrollable):
         return f"{row.prefix}{arrow} {mark} {name}", role
 
     def automatic(self, row):
-        return row.package is None and row.option is None and row.module in self.plan.modules and row.module not in self.chosen
+        return row.section is None and row.package is None and row.option is None and row.module in self.plan.modules and row.module not in self.chosen
 
     def hint(self):
         row = self.rows[self.cursor]
+        if row.section:
+            return f"{row.section}  ·  Space toggles all {len(self.sections()[row.section])} modules"
         if row.package:
             name, status, users = row.package
             return f"{name}: {status}" + (" · needed by " + ", ".join(users) if users else "")
@@ -202,7 +236,7 @@ class ModuleTree(Scrollable):
                 self.rebuild()
                 # Show newly opened children even at the bottom of a small terminal.
                 end = self.cursor + 1
-                while end < min(len(self.rows), self.cursor + rows) and self.rows[end].path[:-1] == row.path:
+                while end < min(len(self.rows), self.cursor + rows) and len(self.rows[end].prefix) > len(row.prefix):
                     end += 1
                 self.top = max(self.top, end - rows)
             elif row.children and key != ord("t"):
@@ -216,8 +250,19 @@ class ModuleTree(Scrollable):
                 self.rebuild()
             elif len(row.path) > 1:
                 self.cursor = next(i for i, r in enumerate(self.rows) if r.path == row.path[:-1])
+            elif not row.section and self.grouped:
+                # A top-level module's parent is its section row.
+                self.cursor = max(i for i, r in enumerate(self.rows[:self.cursor]) if r.section)
         elif key in (32, ord("a"), ord("n")):
             if row.package:
+                return
+            if row.section and key == 32:
+                keys = self.sections()[row.section]
+                if all(k in self.chosen for k in keys):
+                    self.chosen.difference_update(keys)
+                else:
+                    self.chosen.update(k for k in keys if k not in self.plan.modules)
+                self.refresh()
                 return
             if row.option:
                 selection = self.features[row.module]

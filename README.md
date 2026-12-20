@@ -63,14 +63,17 @@ Add `--dry-run` to preview a selection. An explicit profile with dry-run or chec
 
 In a terminal the plan is a short summary, every question comes first (your sudo password once, before the menu; then the plan and the yay-bin recipe if needed), and then each step is one line with a spinner or a bar:
 
+The module menu starts with one closed row per section (Shell, Development, Desktop, System, from each module's `category`), each with a `[x]`/`[-]`/`[ ]` mark and how many of its modules are ticked. Space on a section ticks or unticks all of it; → opens it and lists its modules by name, and ← goes back to the section. Modules stay closed too: nothing under them shows until you open one. A menu for named modules (`./install.sh nvim -i`) skips the sections and lists them directly.
+
 Package names live in the module menu, not in the plan. Open a module with → and its packages are listed under it, by the name this distro uses (`docker.io` on Debian, `docker` on Arch), each marked `new`, `installed` or `not packaged here`. A package that more than one module needs carries the number of modules in brackets, e.g. `git (3)`; one used by a single module has no number. Highlight a package to see which modules need it. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
 
 ```text
-▾ [x] Development / Neovim
-├─   neovim  · new
-├─   git (3)  · installed
-├─   mermaid-cli  · not packaged here
-├─   [x] Python LSP
+▾ [-] Development  2/6
+├─ ▾ [x] Neovim
+│  ├─   neovim  · new
+│  ├─   git (3)  · installed
+│  ├─   mermaid-cli  · not packaged here
+│  ├─   [x] Python LSP
 ```
 
 The plan then only counts them, and the log lists every name:

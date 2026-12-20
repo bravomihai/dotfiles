@@ -22,8 +22,10 @@ def glyphs(term=None):
     (every missing glyph shows as the same block, so a bar looks full), so it gets ASCII."""
     term = os.environ.get("TERM", "") if term is None else term
     if term == "linux":
-        return {"spin": "|/-\\", "done": "+", "fail": "x", "part": "~", "full": "#", "empty": "-", "rest": "."}
-    return {"spin": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "done": "✓", "fail": "✗", "part": "◐", "full": "━", "empty": "╌", "rest": "·"}
+        return {"spin": "|/-\\", "done": "+", "fail": "x", "part": "~", "full": "#", "empty": "-", "rest": ".",
+                "closed": ">", "open": "v"}
+    return {"spin": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "done": "✓", "fail": "✗", "part": "◐", "full": "━", "empty": "╌", "rest": "·",
+            "closed": "▸", "open": "▾"}
 
 
 GLYPHS = glyphs()

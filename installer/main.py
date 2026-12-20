@@ -327,7 +327,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():
-            roots, chooser = nav.modules(items, variant, list(labels) if profile else roots, roots)
+            roots, chooser = nav.modules(items, variant, list(labels) if profile else roots, roots, grouped=bool(profile))
         else:
             nav.graph = lambda selected: resolve(items, selected, variant, nav.saved_options, graph_only=True)
             if profile:
