@@ -2,3 +2,4 @@ name = "Kitty"
 category = "Shell"
 variants = ["desktop", "laptop", "generic"]
 packages = ["kitty"]
+core = ["kitty"]

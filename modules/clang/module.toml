@@ -1,3 +1,4 @@
 name = "C/C++ tools"
 category = "Development"
 packages = ["clang"]
+core = ["clang"]

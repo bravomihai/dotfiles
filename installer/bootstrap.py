@@ -155,6 +155,12 @@ def describe(request, backend):
     return lines
 
 
+def installable(backend, package, names, installed, index):
+    """Whether a common package name can be had here: mapped, and installed or in the index."""
+    name = backend.name_for(package, names)
+    return name is not None and (name in installed or index is None or name in index)
+
+
 def packages(plan, installed, backend, index=None):
     """Translate, filter and split the plan's packages for one backend.
 

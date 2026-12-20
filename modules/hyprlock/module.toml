@@ -2,3 +2,4 @@ name = "Hyprlock"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["hyprlock"]
+core = ["hyprlock"]

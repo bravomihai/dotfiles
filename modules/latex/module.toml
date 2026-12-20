@@ -1,3 +1,16 @@
 name = "TeX Live"
 category = "Development"
 packages = ["texlive-binextra", "texlive-fontsextra", "texlive-fontsrecommended", "texlive-latexextra"]
+core = ["texlive-latexextra"]
+
+[package_names.debian]
+texlive-binextra = "texlive-binaries"
+texlive-fontsextra = "texlive-fonts-extra"
+texlive-fontsrecommended = "texlive-fonts-recommended"
+texlive-latexextra = "texlive-latex-extra"
+
+[package_names.fedora]
+texlive-binextra = "texlive-collection-binextra"
+texlive-fontsextra = "texlive-collection-fontsextra"
+texlive-fontsrecommended = "texlive-collection-fontsrecommended"
+texlive-latexextra = "texlive-collection-latexextra"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
-LISTS = {"packages", "dependencies", "services", "variants", "arch", "backends", "groups", "reload", "requires",
+LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload", "requires",
          "user_services", "local_files"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
@@ -17,14 +17,23 @@ VARIANTS = ("desktop", "laptop", "generic", "server")
 MACHINE = platform.machine()
 # Detected package backend name, "none" for configs-only, None to skip the check.
 BACKEND = None
+# installable(package, package_names) -> bool for this machine, or None to skip the check.
+INSTALLABLE = None
 
 
-def available(spec, variant, machine=None):
-    """A module or option without variants/arch/backends lists is available everywhere."""
+def available(spec, variant, machine=None, core=None, names=None):
+    """A module or option without variants/arch/backends lists is available everywhere.
+
+    core: packages it can't do without (a module's `core`, all of an option's
+    packages). If one can't be installed here, neither can the module or option.
+    """
     machine = machine or MACHINE
+    core = spec.get("core", []) if core is None else core
+    names = spec.get("package_names", {}) if names is None else names
     return (variant in spec.get("variants", [variant])
             and machine in spec.get("arch", [machine])
-            and (BACKEND is None or BACKEND in spec.get("backends", [BACKEND])))
+            and (BACKEND is None or BACKEND in spec.get("backends", [BACKEND]))
+            and (INSTALLABLE is None or all(INSTALLABLE(p, names) for p in core)))
 
 
 def package_tables(path, data):
@@ -72,6 +81,8 @@ def catalog(root=ROOT):
             raise ValueError(f"{path}: initramfs must be true or false")
         if not re.fullmatch(NAME, key) or not isinstance(item.get("name"), str):
             raise ValueError(f"Invalid module {path}")
+        if set(item.get("core", [])) - set(item.get("packages", [])):
+            raise ValueError(f"{path}: core packages must be listed in packages")
         settings = item.get("gsettings", {})
         if not isinstance(settings, dict):
             raise ValueError(f"{path}: expected gsettings tables")
@@ -119,7 +130,8 @@ def options_for(item, variant, machine=None):
     result = {}
     for key, spec in item.get("options", {}).items():
         parent = key.rpartition(".")[0]
-        if (not parent or parent in result) and available(spec, variant, machine):
+        if (not parent or parent in result) and available(
+                spec, variant, machine, core=spec.get("packages", []), names=item.get("package_names", {})):
             result[key] = spec
     return result
 
@@ -148,6 +160,8 @@ class Plan:
     # Record every incoming edge, including repeated uses of shared modules.
     required_by: dict = field(default_factory=dict)
     packages: set = field(default_factory=set)
+    # package (common name, or extra source name) -> the first module that asked for it, for the plan display
+    owners: dict = field(default_factory=dict)
     # (backend, source) -> names, from [extra.<backend>] tables
     extra: dict = field(default_factory=dict)
     # distro ID or backend -> {common name: distro name, or False for "not packaged"}
@@ -183,11 +197,19 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
     machine = machine or MACHINE
     visiting = []
 
-    def collect(spec):
+    def collect(spec, owner):
         plan.packages.update(spec.get("packages", []))
+        for package in spec.get("packages", []):
+            # A module named after the package (git, kitty) owns it over modules that merely use it.
+            if package == owner:
+                plan.owners[package] = owner
+            else:
+                plan.owners.setdefault(package, owner)
         for backend, sources in spec.get("extra", {}).items():
             for source, names in sources.items():
                 plan.extra.setdefault((backend, source), set()).update(names)
+                for name in names:
+                    plan.owners.setdefault(name, owner)
         for key, table in spec.get("package_names", {}).items():
             plan.package_names.setdefault(key, {}).update(table)
         plan.services.update(spec.get("services", []))
@@ -210,7 +232,7 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         if variant not in item.get("variants", [variant]):
             raise ValueError(f"{key} unavailable for {variant}")
         if not available(item, variant, machine):
-            raise ValueError(f"{key} unavailable here (CPU {machine} or package manager)")
+            raise ValueError(f"{key} unavailable here (CPU {machine}, package manager or missing core packages)")
         visiting.append(key)
         base = root / "modules" / key
         extra = base / "variants" / variant
@@ -229,10 +251,10 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             require(key, dep)
         for opt in active:
             spec = options[opt]
-            collect(spec)
+            collect(spec, key)
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
-        collect(item)
+        collect(item, key)
         for rel in item.get("requires", []):
             plan.requires.setdefault(rel, key)
         for rel in item.get("local_files", []):
@@ -240,7 +262,7 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         if (extra / "variant.toml").exists():
             override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
             package_tables(extra / "variant.toml", override)
-            collect(override)
+            collect(override, key)
             for dep in override.get("dependencies", []):
                 require(key, dep)
         if not graph_only and (file_scope is None or key in file_scope):

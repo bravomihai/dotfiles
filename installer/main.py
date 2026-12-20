@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -105,6 +106,12 @@ def main():
     host = hosts.load(hosts.name(), profiles)
     backend = bootstrap.detect()
     catalog_module.BACKEND = backend.name if backend else "none"
+    inventory = None
+    if backend and not args.configs_only and not args.remove:
+        # Read once, on first use (quitting at the first menu touches nothing): hides modules whose
+        # core packages this distro can't install, and plans the packages later.
+        inventory = functools.cache(lambda: (backend.installed(), backend.index()))
+        catalog_module.INSTALLABLE = lambda package, names: bootstrap.installable(backend, package, names, *inventory())
     home = Path.home().resolve()
     state = state_dir(home) / "selection.json"
     previous = json.loads(state.read_text()) if state.is_file() else {}
@@ -115,7 +122,8 @@ def main():
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
     nav = menu.Navigation()
-    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host))
+    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
+                                         inventory))
 
 
 def adopt_command(args, parser, items):
@@ -212,6 +220,49 @@ def orphaned_services(items, plan, backend, skipped):
     return dropped
 
 
+def module_view(plan, request, backend, installed, index, limit=3):
+    """The plan as you picked it: one line per module, packages capped at `limit`.
+
+    ✓ installs everything new it needs; ◐ works, but some extras aren't
+    packaged here; modules with nothing new share one line.
+    """
+    new, missing = {}, {}
+    for package, owner in plan.owners.items():
+        extra = next(((b, src) for (b, src), names in plan.extra.items() if package in names), None)
+        if extra:
+            if extra[0] != backend.name:
+                missing.setdefault(owner, []).append(package)
+            elif package in request.aur:
+                new.setdefault(owner, []).append(package)
+            continue
+        if not bootstrap.installable(backend, package, plan.package_names, installed, index):
+            missing.setdefault(owner, []).append(package)
+        elif (name := backend.name_for(package, plan.package_names)) in request.official:
+            new.setdefault(owner, []).append(name)
+
+    def names(values):
+        values = sorted(set(values))
+        return ", ".join(values[:limit]) + (f" +{len(values) - limit}" if len(values) > limit else "")
+
+    width = max(map(len, plan.modules), default=0)
+    lines, ready = [], []
+    for key in plan.modules:
+        if key not in new and key not in missing:
+            ready.append(key)
+            continue
+        mark = "◐" if key in missing else "✓"
+        parts = [names(new[key])] if key in new else ["nothing new"]
+        if key in missing:
+            parts.append("not packaged here: " + names(missing[key]))
+        lines.append(f"  {mark} {key:<{width}}  " + " · ".join(parts))
+    for owner in set(new) - set(plan.modules):
+        lines.append(f"  ✓ {owner:<{width}}  {names(new[owner])}")
+    header = [f"Installing with {backend.name}:"] if lines else []
+    if ready:
+        lines.append("  · already set up or config only: " + ", ".join(ready))
+    return header + lines
+
+
 def usable(items, key, variant):
     """Whether a module and everything it needs exist for this variant, CPU and backend."""
     try:
@@ -221,7 +272,7 @@ def usable(items, key, variant):
     return True
 
 
-def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None):
+def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None, inventory=None):
     profile = args.profile
     notes = []
     scope = set(args.modules) if args.sync and args.modules else None
@@ -266,6 +317,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if profile and interactive and saved.get("profile", profile) == profile:
         initial = saved.get("roots", initial)
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
+    # Saved picks this machine can no longer install drop out with a note; typed module names still fail loudly.
+    gone = [r for r in roots if r not in args.modules and not usable(items, r, variant)]
+    dropped += [r for r in gone if r not in dropped]
+    roots = [r for r in roots if r not in gone]
     chooser = None
     if interactive:
         # Only modules that fully resolve here (dependencies included), so "select all" can't fail.
@@ -311,7 +366,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     summary = notes + [f"Variant: {variant}"]
     # Applying in a terminal shows a short plan; the full one goes to the log. Previews and pipes get it all.
     short = sys.stdout.isatty() and not (args.dry_run or args.check)
-    brief = list(notes)
+    brief = notes + [f"Variant: {variant}"]
     if backend is None and not args.configs_only:
         summary.append("No supported package manager found. User settings only.")
         args.configs_only = True
@@ -323,14 +378,18 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             brief.append(line)
 
 
+    # Modules tied to another package manager (automatic updates for each) aren't news when they drop out.
+    dropped = [m for m in dropped if "backends" not in items[m]]
     if dropped and not replay:
         report("Not available here:", ", ".join(dropped), keep=True)
+    elif gone:
+        report("Not available here, left out:", ", ".join(gone), keep=True)
     if args.sync:
         report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings", keep=True)
     chosen = [k for k in plan.modules if k in roots and (not scope or k in scope)]
     automatic = len([k for k in plan.modules if k not in roots and (not scope or k in scope)])
-    brief.append(f"Variant: {variant}" + (f" · {backend.name}" if backend and not args.configs_only else ""))
-    brief.append("Modules: " + ", ".join(chosen) + (f" (+{automatic} automatic)" if automatic else ""))
+    if args.configs_only or backend is None:
+        brief.append("Modules: " + ", ".join(chosen) + (f" (+{automatic} automatic)" if automatic else ""))
     for key, selected in plan.modules.items():
         if scope and key not in scope:
             continue
@@ -368,9 +427,14 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             plan.packages |= extras
             for source, names in extras_sources.items():
                 plan.extra.setdefault(source, set()).update(names)
+                for name in names:
+                    plan.owners.setdefault(name, "extra-packages")
+            for name in extras:
+                plan.owners.setdefault(name, "extra-packages")
             listed = extras | {f"{s[1]}:{n}" for s, names in extras_sources.items() for n in names}
-            report(f"Extra packages from {extras_file}:", *sorted(listed), keep=True)
-        request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
+            report(f"Extra packages from {extras_file}:", *sorted(listed))
+        installed, index = inventory() if inventory else (backend.installed(), backend.index())
+        request = bootstrap.packages(plan, installed, backend, index)
         for key, units in orphaned_services(items, plan, backend, request.skipped).items():
             report(f"Skipped services ({key} isn't installable here):", *sorted(units), keep=True)
         system = system_changes(plan)
@@ -383,9 +447,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if args.configs_only:
         report("User settings only. Skipping package and system checks.", keep=True)
     for line in bootstrap.describe(request, backend):
-        report(*line, keep=not line[0].startswith("Missing packages"))
-    if request.official:
-        brief.append(f"Packages: {len(request.official)} to install")
+        # Build steps (the AUR helper) stay visible; package lists show per module instead.
+        report(*line, keep=line[0].startswith("Build"))
+    if backend is not None and not args.configs_only:
+        brief.extend(module_view(plan, request, backend, installed, index))
     for (schema, key), value in desktop.items():
         report("User setting:", schema, key, "→", value)
     report(f"Home changes: {len(todo)}")
@@ -424,6 +489,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             if not (home / rel).exists():
                 report(f"Note: optional ~/{rel} ({module}) not found", keep=True)
     if short:
+        # Clear what a menu left below the cursor (consoles without an alternate screen keep it).
+        print("\x1b[J", end="")
         print(*brief, sep="\n")
     else:
         print(*summary, sep="\n")

@@ -63,6 +63,15 @@ Add `--dry-run` to preview a selection. An explicit profile with dry-run or chec
 
 In a terminal the plan is a short summary, every question comes first (the plan, the yay-bin recipe if needed, your sudo password once), and then each step is one line with a spinner or a bar:
 
+The plan is told per module: ✓ installs what it needs, ◐ works but some extras aren't packaged on this distro, and modules with nothing new share one line. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
+
+```text
+Installing with apt:
+  ✓ gtk       dbus, dconf-cli, gnome-themes-extra +3
+  ◐ nvim      imagemagick, neovim, ripgrep +2 · not packaged here: mermaid-cli
+  · already set up or config only: bash, git
+```
+
 ```text
  ✓ Packages          169/169  23s
  ✓ Home files            9/9  0s
@@ -192,7 +201,7 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `requires` (home files that must exist first), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `requires` (home files that must exist first), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 

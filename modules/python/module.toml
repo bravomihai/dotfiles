@@ -1,6 +1,7 @@
 name = "Python and uv"
 category = "Development"
 packages = ["python", "uv"]
+core = ["python"]
 
 [package_names.debian]
 python = "python3"

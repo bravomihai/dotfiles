@@ -2,6 +2,8 @@ name = "Hyprland"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["hyprland", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "xorg-xwayland", "swaybg"]
+# Without this the module is pointless: it is hidden where it can't be installed.
+core = ["hyprland"]
 settings = ".config/hypr/dotfiles_options.lua"
 
 [options.terminal]
@@ -50,3 +52,12 @@ packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber", "pipewire-
 [options.qt]
 name = "Qt styling"
 modules = ["qt"]
+
+[package_names.debian]
+xorg-xwayland = "xwayland"
+noto-fonts-emoji = "fonts-noto-color-emoji"
+
+[package_names.fedora]
+xorg-xwayland = "xorg-x11-server-Xwayland"
+noto-fonts-emoji = "google-noto-color-emoji-fonts"
+pipewire-pulse = "pipewire-pulseaudio"

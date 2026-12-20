@@ -2,3 +2,10 @@ name = "CUDA toolkit"
 category = "Development"
 arch = ["x86_64"]
 packages = ["cuda"]
+core = ["cuda"]
+
+[package_names.debian]
+cuda = "nvidia-cuda-toolkit"
+
+[package_names.fedora]
+cuda = false

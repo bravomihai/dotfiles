@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -159,3 +160,51 @@ class AptBackportsTests(unittest.TestCase):
             raise OSError
         with patch("bootstrap.subprocess.run", side_effect=fake):
             self.assertEqual(apt.index(), {"hyprland"})
+
+
+class CoreAndViewTests(unittest.TestCase):
+    def setUp(self):
+        import catalog as catalog_module
+        self.catalog_module = catalog_module
+        self.addCleanup(setattr, catalog_module, "INSTALLABLE", None)
+        self.apt = bootstrap.detect({"ID": "debian"})
+        self.index = {"neovim", "ripgrep", "git", "nodejs", "npm", "network-manager", "kitty", "clang", "stow"}
+
+    def use(self, index, installed=frozenset()):
+        self.catalog_module.INSTALLABLE = lambda p, names: bootstrap.installable(self.apt, p, names, installed, index)
+
+    def test_module_without_its_core_package_is_hidden(self):
+        from catalog import available
+        items = catalog()
+        self.use(self.index)
+        self.assertFalse(available(items["hyprland"], "desktop"))
+        self.assertTrue(available(items["kitty"], "desktop"))
+        self.use(self.index, installed={"hyprland"})
+        self.assertTrue(available(items["hyprland"], "desktop"))
+
+    def test_option_needs_all_its_packages(self):
+        from catalog import options_for
+        self.use(self.index)
+        options = options_for(catalog()["nvim"], "desktop")
+        self.assertNotIn("nvim.typescript", options)
+        self.assertNotIn("nvim.arduino", options)
+
+    def test_core_must_be_a_listed_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp) / "modules/x"
+            module.mkdir(parents=True)
+            (module / "module.toml").write_text('name = "X"\npackages = ["a"]\ncore = ["b"]\n')
+            with self.assertRaisesRegex(ValueError, "core packages"):
+                catalog(Path(tmp))
+
+    def test_view_groups_by_module_and_caps_names(self):
+        import main
+        self.use(self.index)
+        plan = resolve(catalog(), ["nvim", "node", "bash"], "desktop", graph_only=True)
+        request = bootstrap.packages(plan, {"bash"}, self.apt, self.index)
+        lines = main.module_view(plan, request, self.apt, {"bash"}, self.index)
+        self.assertEqual(lines[0], "Installing with apt:")
+        nvim = next(l for l in lines if " nvim " in l)
+        self.assertIn("◐", nvim)
+        self.assertIn("not packaged here: imagemagick, mermaid-cli, tree-sitter-cli", nvim)
+        self.assertTrue(any(l.strip().startswith("· already set up or config only:") and "bash" in l for l in lines))

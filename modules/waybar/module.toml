@@ -2,6 +2,7 @@ name = "Waybar"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["waybar", "adwaita-icon-theme", "woff2-font-awesome", "ttf-dejavu"]
+core = ["waybar"]
 layout = ".config/waybar/layout.jsonc"
 
 [options.workspaces]
@@ -98,3 +99,12 @@ variants = ["laptop"]
 name = "System tray"
 widget = "tray"
 position = "right"
+
+[package_names.debian]
+woff2-font-awesome = "fonts-font-awesome"
+ttf-dejavu = "fonts-dejavu"
+procps-ng = "procps"
+
+[package_names.fedora]
+woff2-font-awesome = "fontawesome-fonts-all"
+ttf-dejavu = "dejavu-sans-fonts"

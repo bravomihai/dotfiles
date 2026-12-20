@@ -2,3 +2,8 @@ name = "Notifications"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["mako", "libnotify"]
+core = ["mako"]
+
+[package_names.debian]
+mako = "mako-notifier"
+libnotify = "libnotify-bin"

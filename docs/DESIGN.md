@@ -387,3 +387,5 @@ The Pi is blocked on steps 2 and 3.
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
 | Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--check` keep working after a module is removed |
 | Install output | short plan and one progress line per step; every command's output and the full plan go to `$XDG_STATE_HOME/dotfiles/logs` (`latest.log`), named at the end; no verbose mode | the package manager's output buried the installer's own messages, and one log file is easier to debug than a terminal |
+| Plan display | grouped by module with ✓/◐, at most 3 package names each; full package lists in the log | a flat list of every package (and every missing one) was noise |
+| Unavailable modules | `core` packages per module, all packages per option; checked against the installed set and the package index before the menu | modules a distro can't really run (Hyprland on Debian) were offered and then half-installed |

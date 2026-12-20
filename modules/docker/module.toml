@@ -1,6 +1,7 @@
 name = "Docker"
 category = "Development"
 packages = ["docker", "docker-compose"]
+core = ["docker"]
 services = ["docker.service"]
 groups = ["docker"]
 

@@ -1,5 +1,6 @@
 name = "fail2ban for SSH"
 category = "System"
 packages = ["fail2ban"]
+core = ["fail2ban"]
 services = ["fail2ban.service"]
 reload = ["fail2ban.service"]

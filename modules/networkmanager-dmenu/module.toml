@@ -2,4 +2,11 @@ name = "Network menu"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["networkmanager", "networkmanager-dmenu", "nm-connection-editor"]
+core = ["networkmanager-dmenu"]
 dependencies = ["rofi", "kitty"]
+
+[package_names.debian]
+networkmanager = "network-manager"
+
+[package_names.fedora]
+networkmanager = "NetworkManager"

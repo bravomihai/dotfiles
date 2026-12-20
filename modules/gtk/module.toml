@@ -10,3 +10,6 @@ gtk-theme = "Adwaita-dark"
 [package_names.debian]
 glib2 = "libglib2.0-bin"
 dconf = "dconf-cli"
+
+[package_names.fedora]
+gnome-themes-extra = false

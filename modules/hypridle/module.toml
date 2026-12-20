@@ -2,4 +2,5 @@ name = "Idle and lock"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["hypridle"]
+core = ["hypridle"]
 dependencies = ["hyprlock"]

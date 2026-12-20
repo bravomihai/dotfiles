@@ -1,6 +1,7 @@
 name = "Node.js and npm"
 category = "Development"
 packages = ["nodejs", "npm"]
+core = ["nodejs"]
 
 [package_names.fedora]
 npm = "nodejs-npm"
