@@ -83,11 +83,13 @@ Packages (apt): 26 new, 2 not packaged here
 ```
 
 ```text
- ✓ Packages          169/169
+ ✓ Packages          26/26
  ✓ User files            9/9
  ✓ System files          3/3
  ⠹ System services   docker, fail2ban
 ```
+
+The Packages count is the packages from the plan, not everything the package manager pulls in. While it downloads you see a bar and a percentage (downloads are shared between packages, so they can't be counted one by one); then the counter ticks as each of your packages is installed. Dependencies install in between, so it can pause on one number and then jump.
 
 Every run that applies something writes everything to `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The run ends with `Full log: <path>` and, on its own last line, `Done (3m12s)` with the total time; each step's own time is in the log. The log starts with the command and the full plan (every file and package), then each step with the commands it ran, all their output, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal:
 

@@ -15,27 +15,50 @@ progress.GLYPHS = progress.glyphs("xterm-256color")
 
 
 class ParserTests(unittest.TestCase):
-    def test_pacman_counts_downloads_then_installs(self):
+    def test_pacman_bar_then_our_packages(self):
         step = progress.Step(None, "Packages")
-        for line in ["Packages (3)  New Version", " htop-3.5-1-x86_64 downloading...",
-                     " tree-2.3-1-x86_64 downloading...", "installing htop...",
-                     "Optional dependencies for htop", "upgrading tree..."]:
-            progress.parse_pacman(step, line)
-        self.assertEqual((step.done, step.total, step.detail), (2, 3, "installing"))
+        step.want({"htop", "tree"})
+        progress.parse_pacman(step, "Packages (4)  New Version")
+        for name in ("htop", "libdep", "tree"):
+            progress.parse_pacman(step, f" {name}-1-1-x86_64 downloading...")
+        self.assertEqual((step.total, step.fraction, step.detail), (None, 0.75, "downloading"))
+        self.assertTrue(step.render().endswith("75%  downloading"))
+        progress.parse_pacman(step, "installing libdep...")
+        self.assertEqual((step.done, step.total, step.detail), (0, 2, "installing libdep"))
+        progress.parse_pacman(step, "installing htop...")
+        progress.parse_pacman(step, "Optional dependencies for htop")
+        progress.parse_pacman(step, "upgrading tree...")
+        self.assertEqual((step.done, step.total), (2, 2))
 
     def test_apt_status_feed(self):
         step = progress.Step(None, "Packages")
+        step.want({"htop", "tree"})
         progress.parse_apt(step, "dlstatus:4:17.1177:Retrieving file 4 of 15")
-        self.assertEqual((step.detail, round(step.fraction, 2)), ("downloading", 0.17))
-        step.count(0, 8)
-        progress.parse_apt(step, "Setting up htop ...pmstatus:htop:62.5:Installing htop")
-        self.assertEqual((step.detail, step.fraction, step.done), ("installing", 0.625, 5))
+        self.assertEqual((step.detail, round(step.fraction, 2), step.total), ("downloading", 0.17, None))
+        progress.parse_apt(step, "pmstatus:libncursesw6:10:Unpacking libncursesw6 (amd64)")
+        self.assertEqual((step.detail, step.done, step.total), ("installing", 0, 2))
+        progress.parse_apt(step, "pmstatus:libncursesw6:20:Installed libncursesw6 (amd64)")
+        progress.parse_apt(step, "Setting up htop ...pmstatus:htop:62.5:Installed htop (amd64)")
+        self.assertEqual((step.detail, step.done, step.total), ("installing htop", 1, 2))
 
-    def test_dnf_counter(self):
+    def test_dnf_counts_ours_not_the_transaction(self):
         step = progress.Step(None, "Packages")
-        progress.parse_dnf(step, "[ 12/208] Installing htop-0:3.4-1.x86_64 100% |")
+        step.want({"htop", "waybar"})
+        progress.parse_dnf(step, "[ 52/208] htop-0:3.4-1.fc45.x86_64 100% | 1.0 MiB/s")
+        self.assertEqual((step.total, round(step.fraction, 2)), (None, 0.25))
+        self.assertNotIn("208", step.render())
+        progress.parse_dnf(step, "[  1/210] Verify package files 100% |")
+        progress.parse_dnf(step, "[  3/210] Installing texlive-base-11:2025-1.fc45.noarch 100% |")
+        progress.parse_dnf(step, "[ 12/210] Installing htop-0:3.4-1.fc45.x86_64 100% |")
         progress.parse_dnf(step, "Running scriptlet")
-        self.assertEqual((step.done, step.total, step.detail), (12, 208, "installing"))
+        self.assertEqual((step.done, step.total, step.detail), (1, 2, "installing htop"))
+        self.assertEqual(progress.nevra_name("python3-libs-0:3.14.1-2.fc45.x86_64"), "python3-libs")
+        # Real dnf5 cuts long names off: "[ 3/290] Installing texlive-base-12:20 100% |".
+        self.assertEqual(progress.nevra_name("texlive-base-12:20"), "texlive-base")
+        wanted = {"texlive-collection-fontsextra", "texlive-collection-latexextra"}
+        first = progress.nevra_name("texlive-collecti", wanted)
+        self.assertIn(first, wanted)
+        self.assertEqual(progress.nevra_name("texlive-collecti", wanted - {first}), (wanted - {first}).pop())
 
     def test_linux_console_gets_ascii(self):
         console = progress.glyphs("linux")

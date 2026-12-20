@@ -66,7 +66,13 @@ class Backend:
         if self.name == "apt":
             flags += ["-o", "APT::Status-Fd=1"]
         parse = {"pacman": progress.parse_pacman, "apt": progress.parse_apt, "dnf": progress.parse_dnf}.get(self.name, progress.parse_lines)
+        step = progress.current.step
+        if step:
+            step.want(packages)
         run(*self.install_cmd, *flags, *sorted(packages), parse=parse)
+        if step:
+            # A request met under another name (a provides) never shows by name; success means all in.
+            step.count(len(step.wanted), len(step.wanted))
 
 
 def _apt_backports_only():

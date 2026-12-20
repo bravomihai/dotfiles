@@ -163,6 +163,27 @@ class Step:
         self.total = None
         self.fraction = None
         self.detail = ""
+        # The packages we asked for; their installs are the counter, dependencies are not.
+        self.wanted = set()
+        self.seen = set()
+        self.pending = self.fetched = 0
+
+    def want(self, names):
+        self.wanted, self.seen = set(names), set()
+
+    def installed(self, name):
+        """One of our packages went in: count it once. Dependencies only name the current work."""
+        self.fraction = None
+        self.detail = f"installing {name}" if name else "installing"
+        if self.wanted:
+            self.total = len(self.wanted)
+        if name in self.wanted and name not in self.seen:
+            self.seen.add(name)
+            self.done = len(self.seen)
+
+    def downloading(self, fraction):
+        """Downloads can't be split per package: a bar and a percentage, no count."""
+        self.total, self.fraction, self.detail = None, min(max(fraction, 0), 1), "downloading"
 
     def count(self, done, total=None):
         self.done = done
@@ -182,6 +203,8 @@ class Step:
         if fraction is not None:
             filled = round(fraction * 20)
             parts.append(GLYPHS["full"] * filled + GLYPHS["empty"] * (20 - filled))
+            if not self.total:
+                parts.append(f"{round(fraction * 100)}%")
         if self.detail:
             parts.append(self.detail)
         return "  ".join(parts)
@@ -198,43 +221,67 @@ def elapsed(seconds):
 
 
 # -- package-manager output parsers ----------------------------------------
+# Each parser shows a download bar, then counts only the packages we asked for (step.wanted)
+# as the package manager reports each one installed. Dependencies install in between.
 PACMAN_TOTAL = re.compile(r"^Packages? \((\d+)\)")
 PACMAN_FETCH = re.compile(r"^ \S+ downloading\.\.\.$")
-PACMAN_APPLY = re.compile(r"^(installing|upgrading|reinstalling|downgrading) \S+\.\.\.$")
-APT_STATUS = re.compile(r"(dlstatus|pmstatus):[^:]*:([\d.]+):")
+PACMAN_APPLY = re.compile(r"^(?:installing|upgrading|reinstalling|downgrading) (\S+)\.\.\.$")
+APT_STATUS = re.compile(r"(dlstatus|pmstatus):([^:]*):([\d.]+):(.*)")
 
 
 def parse_pacman(step, line):
     if match := PACMAN_TOTAL.match(line):
-        step.count(0, int(match[1]))
-        step.detail = "downloading"
+        step.pending, step.fetched = int(match[1]), 0
+        step.downloading(0)
     elif PACMAN_FETCH.match(line) and step.detail == "downloading":
-        step.advance()
-    elif PACMAN_APPLY.match(line):
-        if step.detail != "installing":
-            step.detail, step.done = "installing", 0
-        step.advance()
+        step.fetched += 1
+        step.downloading(step.fetched / max(step.pending, 1))
+    elif match := PACMAN_APPLY.match(line):
+        step.installed(match[1])
 
 
 def parse_apt(step, line):
-    if match := APT_STATUS.search(line):
-        step.detail = "downloading" if match[1] == "dlstatus" else "installing"
-        step.fraction = min(float(match[2]) / 100, 1)
-        if step.total and step.detail == "installing":
-            step.done = int(step.fraction * step.total)
+    if not (match := APT_STATUS.search(line)):
+        return
+    kind, package, percent, message = match.groups()
+    if kind == "dlstatus":
+        step.downloading(float(percent) / 100)
+    elif message.startswith("Installed "):
+        step.installed(package.split(":")[0])
+    elif step.detail == "downloading":
+        step.installed(None)  # unpacking has begun: switch from the bar to our count
 
 
-DNF_COUNTER = re.compile(r"^\[\s*(\d+)/(\d+)\]\s*(\w+)")
+DNF_COUNTER = re.compile(r"^\[\s*(\d+)/(\d+)\]\s*(\S+)\s*(\S*)")
+DNF_INSTALL = {"Installing", "Upgrading", "Reinstalling", "Downgrading"}
+DNF_STEPS = DNF_INSTALL | {"Verify", "Prepare", "Removing", "Cleanup", "Running", "Erasing"}
+
+
+NEVRA = re.compile(r"^(.+?)-\d+:")
+
+
+def nevra_name(nevra, wanted=()):
+    """htop-0:3.4-1.fc45.x86_64 -> htop. dnf5 prints the epoch always, but cuts the column at a
+    fixed width whatever the terminal: texlive-collecti… is matched to the one we asked for."""
+    if match := NEVRA.match(nevra):
+        return match[1]
+    matches = sorted(w for w in wanted if w.startswith(nevra))
+    return matches[0] if matches else nevra
 
 
 def parse_dnf(step, line):
-    """dnf5 numbers both its download and its transaction lines: [ 12/208] Installing …"""
-    if match := DNF_COUNTER.match(line):
-        step.count(int(match[1]), int(match[2]))
-        step.fraction = None
-        verb = match[3].lower()
-        # Download lines start with the package name instead of a verb.
-        step.detail = verb if verb.endswith("ing") else "downloading"
+    """dnf5 numbers its download lines ([ 12/208] htop-0:3.4…) and its transaction lines
+    ([ 12/210] Installing htop-0:3.4…) with counts that include every dependency."""
+    if not (match := DNF_COUNTER.match(line)):
+        return
+    done, total, first, second = int(match[1]), int(match[2]), match[3], match[4]
+    if first in DNF_INSTALL:
+        step.installed(nevra_name(second, step.wanted - step.seen))
+    elif first in DNF_STEPS:
+        if step.detail == "downloading":
+            step.installed(None)
+    else:
+        step.downloading(done / total)
 
 
 def parse_lines(step, line):
