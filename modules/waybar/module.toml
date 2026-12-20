@@ -1,5 +1,6 @@
 name = "Waybar"
 category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
 packages = ["waybar", "adwaita-icon-theme", "woff2-font-awesome", "ttf-dejavu"]
 layout = ".config/waybar/layout.jsonc"
 

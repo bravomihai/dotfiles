@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootstrap
 import menu
 import preferences
-from catalog import ROOT, catalog, read, reasons, resolve
+from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import (changes, deploy_home, deploy_system, detach, guard, inactive,
                    link_matches, output, present, system_changes)
 
@@ -53,11 +53,11 @@ def remember(home, roots, plan, previous, profile, preferences=None):
 def main():
     items = catalog()
     profiles = {p.stem: read(p, {"variant", "modules"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
-    parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Arch Linux dotfiles. No arguments opens the profile menu.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Linux dotfiles. No arguments opens the profile menu.")
     parser.add_argument("modules", nargs="*", help="module names, with all default features")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
     parser.add_argument("--profile", choices=profiles, help="interactive installation preset")
-    parser.add_argument("--variant", choices=["desktop","laptop","generic"])
+    parser.add_argument("--variant", choices=VARIANTS)
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
     mode = parser.add_mutually_exclusive_group()
@@ -110,7 +110,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     nav.scope = profile
     preset = profiles.get(profile, {})
     variant = preset.get("variant", args.variant or previous.get("variant", "generic"))
-    if variant not in ("desktop","laptop","generic"):
+    if variant not in VARIANTS:
         parser.error("invalid profile variant")
     interactive = args.interactive or (profile and not args.check and (not args.dry_run or not args.profile))
     saved = selection_for(previous, variant)
@@ -123,7 +123,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     chooser = None
     if interactive:
         labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
-                  if variant in v.get("variants", [variant])}
+                  if available(v, variant)}
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():

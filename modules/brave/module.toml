@@ -1,4 +1,5 @@
 name = "Brave browser"
 category = "Apps"
+variants = ["desktop", "laptop", "generic"]
 packages = []
 aur = ["brave-bin"]

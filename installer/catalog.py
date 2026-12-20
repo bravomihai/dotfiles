@@ -1,5 +1,6 @@
 """Read declarative manifests. Resolution never runs shell commands."""
 import json
+import platform
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -7,7 +8,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
-LISTS = {"packages", "aur", "dependencies", "services", "variants"}
+LISTS = {"packages", "aur", "dependencies", "services", "variants", "arch"}
+# The only place variants are named. server means headless.
+VARIANTS = ("desktop", "laptop", "generic", "server")
+# CPU architecture as uname -m reports it, e.g. x86_64 or aarch64.
+MACHINE = platform.machine()
+
+
+def available(spec, variant, machine=None):
+    """A module or option without variants/arch lists is available everywhere."""
+    return (variant in spec.get("variants", [variant])
+            and (machine or MACHINE) in spec.get("arch", [machine or MACHINE]))
 
 
 def read(path, allowed):
@@ -48,7 +59,7 @@ def catalog(root=ROOT):
                     or opt.startswith(".") or not isinstance(spec, dict)):
                 raise ValueError(f"{path}: invalid option or missing parent {opt}")
             seen.add(opt)
-            allowed = {"name", "packages", "aur", "modules", "default", "variants"}
+            allowed = {"name", "packages", "aur", "modules", "default", "variants", "arch"}
             if "layout" in item:
                 allowed.update({"config", "disabled_config"})
                 if not parent:
@@ -59,21 +70,25 @@ def catalog(root=ROOT):
                     raise ValueError(f"{path}: invalid widget configuration {opt}")
             if set(spec) - allowed or not isinstance(spec.get("default", True), bool):
                 raise ValueError(f"{path}: invalid option {opt}")
-            for k in ("packages","aur","modules","variants"):
+            for k in ("packages","aur","modules","variants","arch"):
                 if not isinstance(spec.get(k, []), list) or not all(
                     isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-zA-Z0-9_+@.:-]*", x)
                     for x in spec.get(k, [])
                 ):
                     raise ValueError(f"{path}: invalid {opt}.{k}")
+        for spec in [item, *options.values()]:
+            unknown = set(spec.get("variants", [])) - set(VARIANTS)
+            if unknown:
+                raise ValueError(f"{path}: unknown variants {sorted(unknown)}")
         result[key] = item
     return result
 
 
-def options_for(item, variant):
+def options_for(item, variant, machine=None):
     result = {}
     for key, spec in item.get("options", {}).items():
         parent = key.rpartition(".")[0]
-        if (not parent or parent in result) and variant in spec.get("variants", [variant]):
+        if (not parent or parent in result) and available(spec, variant, machine):
             result[key] = spec
     return result
 
@@ -122,8 +137,9 @@ def files(directory):
             yield src.relative_to(directory), src
 
 
-def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None):
+def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None, machine=None):
     plan = Plan(variant)
+    machine = machine or MACHINE
     visiting = []
 
     def collect(spec):
@@ -145,10 +161,12 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         item = items[key]
         if variant not in item.get("variants", [variant]):
             raise ValueError(f"{key} unavailable for {variant}")
+        if not available(item, variant, machine):
+            raise ValueError(f"{key} unavailable on {machine}")
         visiting.append(key)
         base = root / "modules" / key
         extra = base / "variants" / variant
-        options = options_for(item, variant)
+        options = options_for(item, variant, machine)
         active = [k for k, v in options.items() if v.get("default", True)]
         if choose and options:
             active = choose(key, options, active)
@@ -168,7 +186,7 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 require(key, dep, opt)
         collect(item)
         if (extra / "variant.toml").exists():
-            override = read(extra / "variant.toml", LISTS - {"variants"})
+            override = read(extra / "variant.toml", LISTS - {"variants", "arch"})
             collect(override)
             for dep in override.get("dependencies", []):
                 require(key, dep)

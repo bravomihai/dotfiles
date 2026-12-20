@@ -1,5 +1,6 @@
 name = "GTK dark theme"
 category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
 packages = ["gnome-themes-extra", "glib2", "dconf", "dbus", "gsettings-desktop-schemas", "xdg-desktop-portal-gtk"]
 
 [gsettings."org.gnome.desktop.interface"]

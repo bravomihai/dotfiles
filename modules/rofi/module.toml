@@ -1,3 +1,4 @@
 name = "Rofi"
 category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
 packages = ["rofi"]

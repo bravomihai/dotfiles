@@ -283,3 +283,41 @@ class InstallerTests(unittest.TestCase):
         self.cli("--configs-only", answers="3\n\n\n\n\ny\n")
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
         self.assertFalse((self.home/".local/share/applications/discord.desktop").exists())
+
+
+class VariantAndArchTests(unittest.TestCase):
+    def test_variants_live_in_one_place(self):
+        import catalog as cat
+        self.assertIn("server", cat.VARIANTS)
+        source = (ROOT/"installer/main.py").read_text()
+        self.assertNotIn('"laptop"', source)
+
+    def test_server_has_no_gui(self):
+        items = catalog()
+        for gui in ("hyprland", "kitty", "waybar", "gtk", "rofi"):
+            with self.assertRaisesRegex(ValueError, "unavailable for server"):
+                resolve(items, [gui], "server")
+        plan = resolve(items, ["nvim"], "server")
+        self.assertNotIn("wl-clipboard", plan.packages)
+        self.assertNotIn("clipboard", plan.modules["nvim"])
+
+    def test_cpu_arch_gating(self):
+        items = catalog()
+        with self.assertRaisesRegex(ValueError, "unavailable on aarch64"):
+            resolve(items, ["cuda"], "desktop", machine="aarch64")
+        self.assertIn("cuda", resolve(items, ["cuda"], "desktop", machine="x86_64").modules)
+        # Missing arch means any CPU.
+        self.assertIn("bash", resolve(items, ["bash"], "server", machine="riscv64").modules)
+
+    def test_arch_gates_options(self):
+        items = {"m": {"name": "M", "options": {"a": {"arch": ["x86_64"], "packages": ["p"]}}}}
+        self.assertEqual(resolve(items, ["m"], "generic", machine="aarch64").modules["m"], [])
+        self.assertEqual(resolve(items, ["m"], "generic", machine="x86_64").modules["m"], ["a"])
+
+    def test_unknown_variant_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp)/"modules/x"
+            module.mkdir(parents=True)
+            (module/"module.toml").write_text('name = "X"\nvariants = ["headless"]\n')
+            with self.assertRaisesRegex(ValueError, "unknown variants"):
+                catalog(Path(tmp))

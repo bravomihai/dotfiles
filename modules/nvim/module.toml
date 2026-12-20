@@ -22,3 +22,4 @@ packages = ["arduino-cli", "arduino-language-server", "clang"]
 [options.clipboard]
 name = "Wayland clipboard"
 packages = ["wl-clipboard"]
+variants = ["desktop", "laptop", "generic"]

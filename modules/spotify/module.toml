@@ -1,3 +1,5 @@
 name = "Spotify"
 category = "Apps"
+variants = ["desktop", "laptop", "generic"]
+arch = ["x86_64"]
 packages = ["spotify-launcher"]

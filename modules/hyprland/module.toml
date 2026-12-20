@@ -1,5 +1,6 @@
 name = "Hyprland"
 category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
 packages = ["hyprland", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "xorg-xwayland", "swaybg"]
 settings = ".config/hypr/dotfiles_options.lua"
 
