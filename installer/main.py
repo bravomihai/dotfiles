@@ -267,8 +267,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
     chooser = None
     if interactive:
+        # Only modules that fully resolve here (dependencies included), so "select all" can't fail.
         labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
-                  if available(v, variant)}
+                  if usable(items, k, variant)}
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():

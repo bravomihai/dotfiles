@@ -210,7 +210,7 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         if variant not in item.get("variants", [variant]):
             raise ValueError(f"{key} unavailable for {variant}")
         if not available(item, variant, machine):
-            raise ValueError(f"{key} unavailable on {machine}")
+            raise ValueError(f"{key} unavailable here (CPU {machine} or package manager)")
         visiting.append(key)
         base = root / "modules" / key
         extra = base / "variants" / variant

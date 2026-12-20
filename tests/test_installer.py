@@ -304,7 +304,7 @@ class VariantAndArchTests(unittest.TestCase):
 
     def test_cpu_arch_gating(self):
         items = catalog()
-        with self.assertRaisesRegex(ValueError, "unavailable on aarch64"):
+        with self.assertRaisesRegex(ValueError, "unavailable here \\(CPU aarch64"):
             resolve(items, ["cuda"], "desktop", machine="aarch64")
         self.assertIn("cuda", resolve(items, ["cuda"], "desktop", machine="x86_64").modules)
         # Missing arch means any CPU.
