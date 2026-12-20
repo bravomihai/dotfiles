@@ -9,20 +9,79 @@ Start from an installed system with networking, a regular user and sudo access. 
 ```bash
 git clone https://github.com/bravomihai/dotfiles.git ~/dotfiles
 cd ~/dotfiles
-./install.sh --profile laptop
+./install.sh
 ```
 
 The launcher installs nothing itself. Without Python it prints the right install command for your distro and stops. Stow is included automatically for modules with home links. Package names in modules are the common upstream names; `[package_names.<distro or backend>]` maps the exceptions. A package your distro doesn't have is listed under "Skipped packages" and never aborts the run. On pacman a package install uses `pacman -Syu --needed` and may upgrade the system. Review the transaction before confirming.
 
 - Modules a machine can't run (wrong variant, CPU, or package manager) drop out of a profile with a "Not available here" note. Explicitly named modules fail instead.
-- If AUR packages are missing, the installer adds Git and base-devel. On Arch the System section also offers AUR helper (yay), ticked in the desktop and laptop profiles, which builds yay-bin even when nothing else needs the AUR; it is skipped when any yay is already installed. If yay is missing when AUR packages are planned, it clones [yay-bin](https://github.com/Jguer/yay#installation) in a temporary directory, displays the recipe and asks before running `makepkg -si` as your regular user.
+- If AUR packages are missing, the installer adds Git and base-devel. On Arch the System section also offers AUR helper (yay), ticked in `blackpearl` and `silentmary`, which builds yay-bin even when nothing else needs the AUR; it is skipped when any yay is already installed. If yay is missing when AUR packages are planned, it clones [yay-bin](https://github.com/Jguer/yay#installation) in a temporary directory, displays the recipe and asks before running `makepkg -si` as your regular user.
+
+## My profiles
+
+A **variant** sets the device type, hardware defaults and available modules. A **profile** gives a name to a variant and a set of preselected modules. You can have several profiles for the same variant. All four below include Bash, Git, Neovim and auto-sync.
+
+| Profile | Variant | What I use it for |
+| --- | --- | --- |
+| [`blackpearl`](profiles/blackpearl.toml) | `desktop` | My Hyprland desktop with two 180 Hz AOC monitors (1440p and 1080p), the NVIDIA Waybar widget, early OpenRGB and yay on Arch. |
+| [`silentmary`](profiles/silentmary.toml) | `laptop` | My Aspire 7 with Hyprland, the panel’s preferred mode, brightness keys, battery and brightness indicators in Waybar, and yay on Arch. |
+| [`dutchman`](profiles/dutchman.toml) | `server` | My headless Raspberry Pi with Docker, an nftables firewall, Tailscale, a journal size limit and automatic updates on apt or dnf. |
+| [`generic`](profiles/generic.toml) | `generic` | A starting point for other Hyprland machines. It uses the display’s preferred mode and skips my monitor layout, GPU widget and early RGB setup. |
+
+## Create your own profile
+
+### 1. Set up the first machine
+
+Run `./install.sh` and pick the closest profile. For a desktop with different monitors, start with `generic`. Adjust modules and features, review the plan and apply it. You can do this before deciding whether to keep a fork.
+
+### 2. Save the choices you want to reuse
+
+From `~/dotfiles`, run the snippet below after a successful install. It reads the active selection and creates `profiles/my-workstation.toml`. Change the filename to name your profile. The script refuses to overwrite an existing file.
+
+```bash
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+selection = json.loads((state / "dotfiles/selection.json").read_text())
+with Path("profiles/my-workstation.toml").open("x") as profile:
+    print("variant =", json.dumps(selection["variant"]), file=profile)
+    print("modules =", json.dumps(selection["roots"]), file=profile)
+PY
+```
+
+Review the file and edit it as needed. For example, a small graphical profile could look like this.
+
+```toml
+variant = "generic"
+modules = ["bash", "git", "nvim", "hyprland", "waybar"]
+```
+
+The `roots` list contains the modules you picked directly. The installer resolves dependencies again on each machine. Feature toggles, extra packages and local settings such as OpenRGB colors stay on the original machine. Review those separately on the new machine.
+
+### 3. Transfer the profile
+
+Copy the TOML file into `~/dotfiles/profiles/` on the next machine, or commit it to your fork and use that fork on both machines. If you use auto-sync, keep the checkout clean and sign updates with a key trusted by `.allowed_signers`. For a manually copied profile, add `/profiles/my-workstation.toml` to `.git/info/exclude` so the untracked file doesn’t pause auto-sync.
+
+### 4. Preview and install on the next machine
+
+The installer discovers the filename automatically. Run these commands from `~/dotfiles` and choose any optional features during installation.
+
+```bash
+./install.sh --profile my-workstation --dry-run
+./install.sh --profile my-workstation
+./install.sh --check
+```
 
 ## Start with a preview
 
 ```bash
 ./install.sh --list
-./install.sh --profile desktop --dry-run
-./install.sh --profile laptop --dry-run
+./install.sh --profile blackpearl --dry-run
+./install.sh --profile silentmary --dry-run
+./install.sh --profile dutchman --dry-run
 ./install.sh
 ```
 
@@ -51,9 +110,9 @@ The installer uses the Neovim Obsidian Red palette with a 256-color fallback. Se
 | `./install.sh nvim -i` | Choose features before installing |
 | `./install.sh kitty bash git` | Three modules, no desktop profile |
 | `./install.sh hyprland --variant laptop -i` | Select Hyprland features with laptop hardware settings |
-| `./install.sh --profile desktop docker` | Interactive desktop preset with Docker selected |
+| `./install.sh --profile blackpearl docker` | Interactive desktop preset with Docker selected |
 | `./install.sh --profile generic --configs-only` | User files only, requires Stow already installed |
-| `./install.sh --check --profile laptop` | Compare the laptop defaults with the machine |
+| `./install.sh --check --profile silentmary` | Compare the `silentmary` defaults with the machine |
 | `./install.sh --check` | Audit the last applied selection, exit 1 if changes are needed |
 | `./install.sh --remove kitty --dry-run` | Preview which Kitty links would be detached |
 
@@ -120,11 +179,11 @@ GTK also syncs the current user's GSettings (`prefer-dark` and `Adwaita-dark`). 
 
 A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected. After adding new packages or services, inspect `./install.sh --check` and run the interactive installer to apply them.
 
-Interactive installations reopen with the last applied options for the selected variant. Each profile remembers its roots. Editing one module with `./install.sh waybar -i` preserves other roots. An explicit noninteractive install uses default features for the named modules. A preview, a check or cancelling the menu never saves changes. The active selection follows the last successful install. Branches start collapsed each time.
+The installer keeps the last successful selection for each variant. Interactive runs restore its feature choices and, when the profile also matches, its top-level modules. Editing one module with `./install.sh waybar -i` preserves other roots. An explicit noninteractive install uses default features for the named modules. A preview, a check or cancelling the menu never saves changes. The active selection follows the last successful install. Branches start collapsed each time.
 
 ## First laptop run
 
-On an up-to-date Arch Linux installation, check the actual hardware and loaded drivers first. The Aspire 7 target uses Intel Core i5 and GeForce RTX 3050 Ti. The laptop profile leaves GPU selection to the system and uses the preferred display mode at scale 1. It does not configure GPU drivers, networking services or a login manager.
+On an up-to-date Arch Linux installation, check the actual hardware and loaded drivers first. The Aspire 7 target uses Intel Core i5 and GeForce RTX 3050 Ti. The `silentmary` profile leaves GPU selection to the system and uses the preferred display mode at scale 1. It does not configure GPU drivers, networking services or a login manager.
 
 ```bash
 cat /etc/os-release
@@ -134,8 +193,8 @@ sudo pacman -Syu --needed git python pciutils
 lspci -nnk | grep -EA3 'VGA|3D|Display'
 ls /sys/class/backlight
 systemctl is-active NetworkManager
-./install.sh --profile laptop -i --dry-run
-./install.sh --profile laptop
+./install.sh --profile silentmary -i --dry-run
+./install.sh --profile silentmary
 ```
 
 Run the installer as your regular user. After starting Hyprland, check the display, brightness controls and battery detection.
@@ -161,13 +220,15 @@ Plain names go through the same backend as module packages (skipped and reported
 
 ## Which profile a machine gets
 
-Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. Point a machine at a shipped host file without putting its real hostname in the repo:
+Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. The shipped host names `desktop`, `laptop` and `pi` select `blackpearl`, `silentmary` and `dutchman` respectively. The `vm` test host also uses `dutchman`. For example, to select `blackpearl` without changing the system hostname, run the following.
 
 ```bash
 mkdir -p ~/.config/dotfiles && echo desktop > ~/.config/dotfiles/host
 ```
 
-A host file sets `profile`, adds `extra` modules, removes `skip` modules, and its `[vars]` table is written to `~/.config/dotfiles/vars.json`. Without a host file the installer suggests a profile from the hardware (DMI chassis or battery means laptop, aarch64 means server, otherwise desktop) and only preselects it in the menu.
+A host file sets `profile`, adds `extra` modules, removes `skip` modules, and its `[vars]` table is written to `~/.config/dotfiles/vars.json`. To use your own profile automatically, create `hosts/<name>.toml` with `profile = "my-workstation"` and put `<name>` in the local host file.
+
+Without a host file the menu remembers the previous selection. On first use it suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older saved selections and `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
 
 ## Drift, undo and new config
 
@@ -200,7 +261,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 - Keep at least a terminal or launcher enabled on a fresh Hyprland session. Super+Q opens Kitty. Super+R and Super+Space open Rofi. The desktop GPU widget needs an existing NVIDIA driver. Laptop brightness control depends on hardware support. Configure network and power services for the host.
 - The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda, which keeps one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
 - OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The early service loads the profile named `early-rgb`. On upgrades, the installer reads the old service’s profile name and copies its settings into a missing `early-rgb.json` before replacing the service. It keeps both files private and leaves the original intact. An existing configured target wins. An empty or invalid target, an unrecognized service, or a missing required source stops migration for manual review. In `--diff` choose all changed boot files together. On fresh systems the installer creates `/etc/openrgb/profiles/early-rgb.json` empty (it sets no LEDs) only when it doesn't exist, and never touches it after that. To set your boot lights: run `sudo openrgb --config /etc/openrgb`, set the colours, save the profile as `early-rgb` (overwrite), then rebuild the initramfs. That run also writes Configuration.json and OpenRGB.json next to it, which the hooks need too; keep `/etc/openrgb/` in a private backup. Without `early-rgb.json` the hooks skip early RGB and the image still builds.
-- Server profile: Docker (service enabled, you join the `docker` group, log out and back in), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
+- `dutchman` includes Docker (service enabled, you join the `docker` group, log out and back in), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
 - Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It retries an interrupted application on the next clean run at the same commit. Sync refreshes generated files automatically only when they still match their last installation manifest. Local edits require interactive review. It never runs sudo. Pending package or system work shows up in a notification (on the desktop, and on your phone if `~/.config/dotfiles/ntfy` holds an ntfy topic URL).
 - AUR, package and service changes are shown before confirmation. No packages are automatically uninstalled.
 

@@ -111,7 +111,7 @@ fd = "fd-find"
 
 ## 3. Server variant modules
 
-**What.** A `server` profile usable on any headless distro.
+**What.** The `dutchman` profile uses the `server` variant and is usable on any headless distro.
 
 | Module | Status | Notes |
 | --- | --- | --- |
@@ -183,9 +183,9 @@ flowchart LR
 `hosts/<hostname>.toml`:
 
 ```toml
-profile = "desktop"
+profile = "blackpearl"
 extra = ["docker"]
-skip = ["chatgpt"]
+skip = ["yay"]
 
 [vars]
 monitors = ["DP-1@2560x1440@165"]
@@ -193,7 +193,7 @@ monitors = ["DP-1@2560x1440@165"]
 
 Auto-detect:
 
-| Signal | Result |
+| Signal | Suggested variant |
 | --- | --- |
 | `hostnamectl chassis` is laptop/convertible, or `/sys/class/dmi/id/chassis_type` ∈ {8, 9, 10, 14, 31, 32}, or `/sys/class/power_supply/BAT*` exists | `laptop` |
 | `platform.machine() == "aarch64"` | `server` |
@@ -201,9 +201,9 @@ Auto-detect:
 
 | Machine | Profile |
 | --- | --- |
-| Desktop | desktop (`hosts/desktop.toml`) |
-| Laptop | laptop (`hosts/laptop.toml`) |
-| Pi | server (`hosts/pi.toml`) |
+| Desktop | `blackpearl` (`hosts/desktop.toml`) |
+| Laptop | `silentmary` (`hosts/laptop.toml`) |
+| Pi | `dutchman` (`hosts/pi.toml`) |
 
 **Decisions.**
 - `hosts/` is versioned; `[vars]` replaces things that are currently variant files, like `modules/hyprland/variants/*/home/.config/hypr/hardware.lua`, where they only differ by values.
