@@ -188,6 +188,8 @@ class Plan:
     gsettings: dict = field(default_factory=dict)
     generated: dict = field(default_factory=dict)
     system: dict = field(default_factory=dict)
+    # /etc files created once, when missing, then left to the user (an empty profile to edit).
+    seed: dict = field(default_factory=dict)
 
     def independent(self, selected):
         """Keep only roots of the resolved acyclic graph, in selection order."""
@@ -285,6 +287,10 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 if rel.parts[0] != "etc" or rel in plan.system:
                     raise ValueError(f"Invalid system target: {rel}")
                 plan.system[rel] = src
+            for rel, src in files(folder / "seed"):
+                if rel.parts[0] != "etc" or rel in plan.system or rel in plan.seed:
+                    raise ValueError(f"Invalid seed target: {rel}")
+                plan.seed[rel] = src
         for target in ("settings", "layout"):
             if target not in item:
                 continue

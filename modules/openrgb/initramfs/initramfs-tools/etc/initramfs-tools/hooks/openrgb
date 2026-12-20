@@ -6,7 +6,7 @@ prereqs() { echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0 ;; esac
 . /usr/share/initramfs-tools/hook-functions
 # Never break update-initramfs for other kernels or images: skip quietly without OpenRGB.
-if [ ! -x /usr/bin/openrgb ] || [ ! -f /etc/openrgb/profiles/industrial-minimalist.json ]; then
+if [ ! -x /usr/bin/openrgb ] || [ ! -f /etc/openrgb/profiles/early-rgb.json ]; then
     echo "openrgb hook: OpenRGB or its profile missing, skipping" >&2
     exit 0
 fi
@@ -28,4 +28,4 @@ for qt in $(qtpaths$v --plugin-dir 2>/dev/null) /usr/lib/x86_64-linux-gnu/qt$v/p
 done
 mkdir -p "$DESTDIR/etc/openrgb/profiles"
 cp /etc/openrgb/Configuration.json /etc/openrgb/OpenRGB.json "$DESTDIR/etc/openrgb/"
-cp /etc/openrgb/profiles/industrial-minimalist.json "$DESTDIR/etc/openrgb/profiles/"
+cp /etc/openrgb/profiles/early-rgb.json "$DESTDIR/etc/openrgb/profiles/"

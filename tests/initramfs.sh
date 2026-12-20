@@ -11,7 +11,7 @@ module="$src/modules/openrgb"
 mkdir -p /etc/openrgb/profiles
 echo '{}' > /etc/openrgb/Configuration.json
 echo '{}' > /etc/openrgb/OpenRGB.json
-echo '{}' > /etc/openrgb/profiles/industrial-minimalist.json
+cp "$module/seed/etc/openrgb/profiles/early-rgb.json" /etc/openrgb/profiles/
 grep -q vendor_id /proc/cpuinfo || { echo "no vendor_id in /proc/cpuinfo" >&2; exit 1; }
 install -Dm644 "$module/system/etc/systemd/system/openrgb-early.service" /etc/systemd/system/openrgb-early.service
 
@@ -39,7 +39,7 @@ driver=$(awk -F': ' '/^vendor_id/ {print $2; exit}' /proc/cpuinfo)
 case "$driver" in AuthenticAMD) driver=i2c-piix4 ;; GenuineIntel) driver=i2c-i801 ;; esac
 status=0
 for want in usr/bin/openrgb libqoffscreen.so etc/systemd/system/openrgb-early.service \
-            etc/openrgb/profiles/industrial-minimalist.json i2c-dev "$driver"; do
+            etc/openrgb/profiles/early-rgb.json i2c-dev "$driver"; do
     if printf '%s\n' "$list" | grep -q -- "$want"; then echo "ok   $want"; else echo "MISS $want"; status=1; fi
 done
 exit $status

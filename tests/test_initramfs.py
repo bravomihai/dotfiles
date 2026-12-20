@@ -83,3 +83,41 @@ class HookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EarlyRgbProfileTests(unittest.TestCase):
+    PROFILE = Path("etc/openrgb/profiles/early-rgb.json")
+
+    def test_service_and_every_hook_use_early_rgb(self):
+        module = Path(__file__).resolve().parents[1] / "modules/openrgb"
+        texts = {p: p.read_text() for p in module.rglob("*") if p.is_file() and p.suffix != ".json"}
+        self.assertIn("--profile early-rgb", texts[module / "system/etc/systemd/system/openrgb-early.service"])
+        for path, text in texts.items():
+            if "profiles/" in text:
+                self.assertIn("profiles/early-rgb.json", text, path)
+
+    def test_profile_is_seeded_not_managed(self):
+        import json
+        plan = resolve(catalog(), ["openrgb"], "desktop")
+        self.assertIn(self.PROFILE, plan.seed)
+        self.assertNotIn(self.PROFILE, plan.system)
+        data = json.loads(plan.seed[self.PROFILE].read_text())
+        self.assertEqual(data, {"profile_name": "early-rgb", "controllers": []})
+
+    def test_seed_is_created_only_while_missing(self):
+        import apply
+        from unittest import mock
+        plan = resolve(catalog(), ["openrgb"], "desktop")
+        dest = Path("/") / self.PROFILE
+        def lstat(error):
+            return mock.patch.object(apply.os, "lstat", side_effect=error)
+        with lstat(FileNotFoundError):
+            self.assertIn(dest, apply.missing_seeds(plan))
+        real = os.lstat("/tmp")
+        with lstat(lambda p: real):
+            self.assertEqual(apply.missing_seeds(plan), {})
+        # A root-only folder: sudo looks; if it can't (no cached password), assume the user's file is there.
+        for answer, missing in (("no\n", True), ("yes\n", False), ("", False)):
+            with lstat(PermissionError), mock.patch.object(apply.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, answer, "")):
+                self.assertEqual(dest in apply.missing_seeds(plan), missing, answer)
+

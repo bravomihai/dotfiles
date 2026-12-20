@@ -7,5 +7,5 @@ grep -qw openrgb.early /proc/cmdline || exit 0
 modprobe "$(cat /etc/openrgb-driver 2>/dev/null)" 2>/dev/null
 modprobe i2c_dev
 QT_PLUGIN_PATH="$(cat /etc/openrgb-qt 2>/dev/null)" QT_QPA_PLATFORM=offscreen \
-    /usr/bin/openrgb --gui --config /etc/openrgb --profile industrial-minimalist >/dev/null 2>&1 &
+    /usr/bin/openrgb --gui --config /etc/openrgb --profile early-rgb >/dev/null 2>&1 &
 exit 0

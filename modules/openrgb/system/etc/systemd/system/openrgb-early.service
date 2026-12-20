@@ -9,5 +9,5 @@ DefaultDependencies=no
 [Service]
 Type=simple
 Environment=QT_QPA_PLATFORM=offscreen
-ExecStart=/usr/bin/openrgb --gui --config /etc/openrgb --profile industrial-minimalist
+ExecStart=/usr/bin/openrgb --gui --config /etc/openrgb --profile early-rgb
 TimeoutStopSec=3s

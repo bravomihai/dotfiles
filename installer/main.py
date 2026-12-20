@@ -27,7 +27,7 @@ from apply import run
 from apply import (changes, deploy_home, kernel_replaced, deploy_system, start_services, detach, enable_user, guard,
                    inactive, join_groups,
                    missing_groups, reload_running, state_dir,
-                   link_matches, output, present, system_changes)
+                   link_matches, missing_seeds, output, present, system_changes)
 
 
 def selection_for(previous, variant):
@@ -431,7 +431,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         request = bootstrap.packages(plan, installed, backend, index)
         for key, units in orphaned_services(items, plan, backend, request.skipped).items():
             report(f"Skipped services ({key} isn't installable here):", *sorted(units), keep=True)
-        system = system_changes(plan)
+        # Seeds join the system files only while missing; once there they are the user's, never drift.
+        system = system_changes(plan) | missing_seeds(plan)
         services = inactive(plan.services)
         user_units = inactive(plan.user_services, user=True)
         groups = missing_groups(plan.groups)

@@ -159,10 +159,35 @@ def system_changes(plan):
     return result
 
 
+def root_exists(dest):
+    """Whether a path exists, asking sudo when its folder is root-only. A failed probe counts as present."""
+    try:
+        os.lstat(dest)
+        return True
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        pass
+    probe = subprocess.run(["sudo", "-n", "sh", "-c", 'if [ -e "$1" ]; then echo yes; else echo no; fi', "sh", str(dest)],
+                           capture_output=True, text=True)
+    return probe.stdout.strip() != "no"
+
+
+def missing_seeds(plan):
+    """Seed files not on this machine yet. Their folder may be root-only (/etc/openrgb/profiles),
+    so ask sudo when we can't look ourselves; without a cached sudo, assume they exist."""
+    result = {}
+    for rel, src in plan.seed.items():
+        dest = guard(Path("/"), rel)
+        if not root_exists(dest):
+            result[dest] = src
+    return result
+
+
 def deploy_system(files):
     old = None
     for dest, src in files.items():
-        if dest.exists():
+        if root_exists(dest):
             if old is None:
                 old = Path(output("sudo", "mktemp", "-d", "/var/backups-dotfiles.XXXXXXXX")[0])
                 progress.current.say(f"System backup: {old}")
