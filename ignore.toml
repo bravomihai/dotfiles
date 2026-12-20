@@ -1,0 +1,21 @@
+# Never listed by --unmanaged, never adopted. Globs relative to $HOME.
+# Caches, app state, browser and Electron profiles, and anything holding credentials.
+patterns = [
+    # caches and state
+    ".cache", ".local", ".var", ".npm", ".cargo", ".rustup", ".nv", ".dotnet", ".java", ".gradle", ".m2",
+    ".bash_history*", ".python_history", ".lesshst", ".viminfo", ".wget-hsts", ".node_repl_history",
+    ".sudo_as_admin_successful", ".zcompdump*", ".Xauthority", ".ICEauthority", ".pulse-cookie",
+    ".claude*", ".codex", ".vscode*", ".conda", ".mamba", ".keras", ".android", ".arduino15", ".mozilla", ".thunderbird", ".steam*", ".wine", ".pki",
+    # credentials
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".1password", ".gitconfig",
+    ".config/gh", ".config/op", ".config/1Password", ".config/rclone", ".config/dotfiles",
+    # browser and Electron app state
+    ".config/BraveSoftware", ".config/google-chrome*", ".config/chromium", ".config/microsoft-edge*",
+    ".config/vivaldi*", ".config/mozilla", ".config/Claude", ".config/Codex", ".config/discord",
+    ".config/Code", ".config/Electron", ".config/Slack", ".config/spotify", ".config/ChatGPT", ".config/obsidian",
+    # desktop session state written by the system
+    ".config/dconf", ".config/pulse", ".config/autostart", ".config/user-dirs.*", ".config/*.lock",
+    ".config/procps", ".config/session", ".config/menus",
+    # telemetry ids dropped by tools
+    ".config/*-nodejs", ".config/Ultralytics",
+]

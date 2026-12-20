@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adopt
 import bootstrap
 import diff as drift
 import hosts
@@ -71,6 +72,8 @@ def main():
                       help="undo the home changes of an earlier run (default: the latest)")
     mode.add_argument("--sync", action="store_true", help="refresh user files and preferences for saved modules")
     mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
+    mode.add_argument("--unmanaged", action="store_true", help="list config in ~ and ~/.config that no module owns")
+    mode.add_argument("--adopt", metavar="PATH", help="copy ~/PATH into a new module and link it back (never commits)")
     mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
     args = parser.parse_intermixed_args()
@@ -80,6 +83,8 @@ def main():
         args.configs_only = True
     if args.restore:
         return restore_command(args, parser)
+    if args.unmanaged or args.adopt:
+        return adopt_command(args, parser, items)
     # --diff inspects exactly like --check, then shows and resolves the details.
     args.check = args.check or args.diff
     if args.list and (args.sync or args.check or args.remove):
@@ -105,6 +110,31 @@ def main():
         del previous["options"]["waybar"]
     nav = menu.Navigation()
     return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host))
+
+
+def adopt_command(args, parser, items):
+    if args.modules or args.profile or args.interactive or args.list:
+        parser.error("--unmanaged and --adopt take no modules or profiles")
+    home = Path.home().resolve()
+    if args.unmanaged:
+        found = adopt.unmanaged(home, items)
+        print(*found, sep="\n")
+        return 1 if found else None
+    rel = Path(args.adopt).expanduser()
+    rel = rel.relative_to(home) if rel.is_absolute() else rel
+    if ".." in rel.parts:
+        parser.error("--adopt takes a path inside your home directory")
+    reasons = adopt.refusals(home, rel, items) if (home / rel).exists() else []
+    name = adopt.module_name(rel)
+    print(f"Adopt ~/{rel} as modules/{name}")
+    if reasons:
+        raise ValueError("Refusing to adopt:\n  " + "\n  ".join(reasons))
+    if args.dry_run:
+        return
+    name = adopt.adopt(home, rel)
+    plan = resolve(catalog(), [name], args.variant or "generic")
+    deploy_home(plan, home)
+    print(f"Linked. Review with: git status modules/{name}  (nothing was committed)")
 
 
 def restore_command(args, parser):
