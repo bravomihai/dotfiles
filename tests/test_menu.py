@@ -197,6 +197,16 @@ class SectionTests(unittest.TestCase):
         self.assertFalse(set(shell) & tree.chosen)
         self.assertTrue(tree.describe(0)[0].startswith("▸ [ ] Shell "))
 
+    def test_all_and_none_work_on_a_section_row(self):
+        tree = self.tree
+        tree.cursor = 0
+        tree.handle(ord("a"), 40)
+        tops = {k for keys in tree.sections().values() for k in keys}
+        self.assertTrue(tops <= set(tree.plan.modules))
+        self.assertTrue(all(tree.describe(i)[0].startswith("▸ [x]") for i in range(len(tree.rows))))
+        tree.handle(ord("n"), 40)
+        self.assertFalse(tree.chosen)
+
     def test_console_arrows_are_ascii(self):
         self.addCleanup(setattr, progress, "GLYPHS", progress.GLYPHS)
         progress.GLYPHS = progress.glyphs("linux")

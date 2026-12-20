@@ -277,7 +277,7 @@ class ModuleTree(Scrollable):
                 if len(row.path) > 1 and key != 32:
                     return
                 selection, keys, choice = self.chosen, self.available, row.module
-                if choice not in keys:
+                if choice not in keys and not row.section:
                     return  # CLI scoped to specific roots
             if key == 32:
                 selection.symmetric_difference_update([choice])
