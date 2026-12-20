@@ -16,6 +16,9 @@ build() {
     esac
     add_module "$driver"
     add_module i2c_dev
+    # add_module only packs the drivers. Load both in the initrd before
+    # openrgb-early.service, which runs after systemd-modules-load.service.
+    printf '%s\n' "$driver" i2c_dev | add_file - /etc/modules-load.d/openrgb-early.conf 644
 
     # Whatever Qt major OpenRGB links against decides where its plugins live.
     qt=$(ldd "$(command -v openrgb)" | sed -n 's/.*libQt\([56]\)Core.*/\1/p' | head -n1)
