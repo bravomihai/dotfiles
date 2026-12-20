@@ -23,7 +23,8 @@ import progress
 import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
-from apply import (changes, deploy_home, kernel_replaced, deploy_system, detach, enable_user, guard, inactive, join_groups,
+from apply import (changes, deploy_home, kernel_replaced, deploy_system, start_services, detach, enable_user, guard,
+                   inactive, join_groups,
                    missing_groups, reload_running, state_dir,
                    link_matches, output, present, system_changes)
 
@@ -258,10 +259,15 @@ def module_view(plan, request, backend, installed, index, limit=3):
         lines.append(f"  {mark} {key:<{width}}  " + " · ".join(parts))
     for owner in set(new) - set(plan.modules):
         lines.append(f"  {progress.GLYPHS['done']} {owner:<{width}}  {names(new[owner])}")
-    header = [f"Installing with {backend.name}:"] if lines else []
+    header = [f"Packages ({backend.name}):"] if lines else []
     if ready:
         lines.append(f"  {progress.GLYPHS['rest']} already set up or config only: " + ", ".join(ready))
     return header + lines
+
+
+def unit_names(units):
+    """Service units by their plain name; other kinds (timers) keep the suffix that says what they are."""
+    return ", ".join(sorted(u.removesuffix(".service") for u in units))
 
 
 def usable(items, key, variant):
@@ -453,22 +459,23 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         brief.extend(module_view(plan, request, backend, installed, index))
     for (schema, key), value in desktop.items():
         report("User setting:", schema, key, "→", value)
-    report(f"Home changes: {len(todo)}")
+    # The short plan names what changes; replacements, backups and reloads are in the full plan (and the log).
+    report(f"User files: {len(todo)}")
     if desktop:
         brief.append(f"Desktop settings: {len(desktop)}")
     if todo:
-        replaced = sum(rel in conflicts for rel in todo)
-        brief.append(f"Home: {len(todo)} files" + (f", {replaced} replaced (backed up first)" if replaced else ""))
+        brief.append(f"User files: {len(todo)}")
     if system:
-        brief.append(f"System files: {len(system)}" + (" (reloads running services)" if plan.reload else ""))
+        brief.append(f"System files: {len(system)}")
     for rel in todo:
         report("  backup + replace" if rel in conflicts else "  create", rel)
     report("System files:", *system)
-    report("Enable/start:", *sorted(services), keep=bool(services))
+    if services:
+        report("System services:", unit_names(services), keep=True)
     if user_units:
-        report("Enable/start (user):", *sorted(user_units), keep=True)
+        report("User services:", unit_names(user_units), keep=True)
     if groups:
-        report("Join groups (log out and back in after):", *sorted(groups), keep=True)
+        report("Groups:", ", ".join(sorted(groups)), keep=True)
     if system and plan.reload:
         report("Reload if running:", *sorted(plan.reload))
     rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in system)
@@ -532,6 +539,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
               "then run ./install.sh --check")
     save_selection()
     print(f"Done. Full log: {reporter.log_path}")
+    if groups:
+        print("Log out and back in to use the new groups:", ", ".join(sorted(groups)))
     print("Not included, set up by hand (README): SSH keys-only login, ntfy push poke")
 
 
@@ -556,23 +565,28 @@ def apply_steps(plan, home, request, backend, desktop, system, services, image_t
             preferences.apply(desktop)
             step.count(len(desktop), len(desktop))
     if changes(plan, home):
-        with reporter.stage("Home files") as step:
+        with reporter.stage("User files") as step:
             count = len(changes(plan, home))
             deploy_home(plan, home)
             step.count(count, count)
-    if system or services:
+    if system:
         with reporter.stage("System files") as step:
-            deploy_system(system, services)
-            step.detail = ", ".join(f"{n} {what}" for n, what in ((len(system), "files"), (len(services), "services")) if n)
+            deploy_system(system)
+            # Running services pick up their new /etc files here; stopped ones read them when they start.
+            if plan.reload:
+                reload_running(plan.reload)
+            step.count(len(system), len(system))
     if image_tool:
-        with reporter.stage("Initramfs"):
+        with reporter.stage("Boot image"):
             run(*image_tool.rebuild, parse=progress.parse_lines)
+    if services:
+        with reporter.stage("System services") as step:
+            start_services(services)
+            step.detail = unit_names(services)
     if user_units:
-        with reporter.stage("User services"):
+        with reporter.stage("User services") as step:
             enable_user(user_units)
-    if system and plan.reload:
-        with reporter.stage("Reload services"):
-            reload_running(plan.reload)
+            step.detail = unit_names(user_units)
     if groups:
         with reporter.stage("Groups") as step:
             join_groups(groups)

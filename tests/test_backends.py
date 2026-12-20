@@ -206,7 +206,7 @@ class CoreAndViewTests(unittest.TestCase):
         plan = resolve(catalog(), ["nvim", "node", "bash"], "desktop", graph_only=True)
         request = bootstrap.packages(plan, {"bash"}, self.apt, self.index)
         lines = main.module_view(plan, request, self.apt, {"bash"}, self.index)
-        self.assertEqual(lines[0], "Installing with apt:")
+        self.assertEqual(lines[0], "Packages (apt):")
         nvim = next(l for l in lines if " nvim " in l)
         self.assertIn("◐", nvim)
         self.assertIn("not packaged here: imagemagick, mermaid-cli, tree-sitter-cli", nvim)

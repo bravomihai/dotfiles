@@ -95,7 +95,7 @@ def sync():
         return 1
     check = subprocess.run(install + ["--check"], input="", capture_output=True, text=True)
     pending = [line.strip() for line in check.stdout.splitlines()
-               if line.startswith(("Missing packages", "System files:", "Enable/start:", "Join groups"))
+               if line.startswith(("Missing packages", "System files:", "System services:", "Groups:"))
                and line.split(":", 1)[1].strip()]
     body = reason + ("; needs a manual run for: " + " | ".join(pending) if check.returncode and pending else "")
     notify("dotfiles synced", body)

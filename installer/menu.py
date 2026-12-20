@@ -237,8 +237,8 @@ def _display(*args):
 
 def confirm(can_back):
     if not terminal():
-        return input("Apply this plan? [y/N] ").strip().lower() == "y"
-    prompt = "Apply this plan? [y/N, Esc back, q quit] " if can_back else "Apply this plan? [y/N] "
+        return input("Go ahead? [y/N] ").strip().lower() == "y"
+    prompt = "Go ahead? [y/N · Esc back · q quit] " if can_back else "Go ahead? [y/N] "
     fd = sys.stdin.fileno()
     before = termios.tcgetattr(fd)
     try:

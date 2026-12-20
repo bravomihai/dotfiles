@@ -163,7 +163,7 @@ Out of scope, just noted for later: AdGuard Home or Pi-hole as ad-blocking DNS s
 - Persist the in-memory `saved` mapping from `deploy_home` as a manifest inside each backup dir (e.g. `manifest.json`: rel path → backup copy, plus the links/generated files that were created). Restore = remove what that run created, put back what it replaced.
 - Name backup dirs with a sortable timestamp instead of only `mkdtemp`'s random suffix.
 - Backups stay in `$XDG_STATE_HOME/dotfiles/backups` (default `~/.local/state`), never inside the repo: a `git clean -fdx` or a fresh clone would wipe them right when you need them. Today `apply.backup_dir` and `main.remember` hardcode `.local/state`; both should read `$XDG_STATE_HOME` first.
-- Home files only. Packages and `/etc` (backed up to `/var/backups-dotfiles.*` by `deploy_system`) are out of scope.
+- User files only. Packages and `/etc` (backed up to `/var/backups-dotfiles.*` by `deploy_system`) are out of scope.
 - Refuse to overwrite a file that changed after the run; report it instead.
 
 **Open questions.**

@@ -63,13 +63,13 @@ class ReporterTests(unittest.TestCase):
         self.addCleanup(self.reporter.finish)
 
     def test_output_goes_to_the_log(self):
-        with self.reporter.stage("Home files"):
+        with self.reporter.stage("User files"):
             self.reporter.run(["sh", "-c", "echo noisy; echo more noise >&2"])
         self.reporter.say("Backup: somewhere")
         self.reporter.finish()
         screen = self.out.getvalue()
         self.assertNotIn("noisy", screen)
-        self.assertIn("✓ Home files", screen)
+        self.assertIn("✓ User files", screen)
         self.assertIn("Backup: somewhere", screen)
         self.assertNotIn("Full log", screen)
         self.assertIn("more noise", self.log.read_text())

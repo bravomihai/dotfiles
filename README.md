@@ -66,7 +66,7 @@ In a terminal the plan is a short summary, every question comes first (the plan,
 The plan is told per module: ✓ installs what it needs, ◐ works but some extras aren't packaged on this distro, and modules with nothing new share one line. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
 
 ```text
-Installing with apt:
+Packages (apt):
   ✓ gtk       dbus, dconf-cli, gnome-themes-extra +3
   ◐ nvim      imagemagick, neovim, ripgrep +2 · not packaged here: mermaid-cli
   · already set up or config only: bash, git
@@ -74,8 +74,9 @@ Installing with apt:
 
 ```text
  ✓ Packages          169/169  23s
- ✓ Home files            9/9  0s
- ⠹ System files      1 services
+ ✓ User files            9/9  0s
+ ✓ System files          3/3  0s
+ ⠹ System services   docker, fail2ban
 ```
 
 Every run that applies something writes everything to `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The run ends with `Done. Full log: <path>`. The log starts with the command and the full plan (every file and package), then each step with the commands it ran, all their output, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal:

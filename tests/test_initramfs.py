@@ -54,7 +54,7 @@ class ModeTests(unittest.TestCase):
         hook = HOOKS / "initramfs-tools/etc/initramfs-tools/hooks/openrgb"
         unit = ROOT / "modules/openrgb/system/etc/systemd/system/openrgb-early.service"
         with patch("apply.run") as run:
-            apply.deploy_system({Path("/nonexistent/hook"): hook, Path("/nonexistent/unit"): unit}, set())
+            apply.deploy_system({Path("/nonexistent/hook"): hook, Path("/nonexistent/unit"): unit})
         modes = {c.args[-1]: c.args[4] for c in run.call_args_list if c.args[1] == "install"}
         self.assertEqual(modes, {Path("/nonexistent/hook"): "755", Path("/nonexistent/unit"): "644"})
 

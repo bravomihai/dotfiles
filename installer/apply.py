@@ -159,7 +159,7 @@ def system_changes(plan):
     return result
 
 
-def deploy_system(files, services):
+def deploy_system(files):
     old = None
     for dest, src in files.items():
         if dest.exists():
@@ -171,6 +171,9 @@ def deploy_system(files, services):
         run("sudo", "install", "-D", "-m", "755" if os.access(src, os.X_OK) else "644", src, dest)
     if files:
         run("sudo", "systemctl", "daemon-reload")
+
+
+def start_services(services):
     if services and kernel_replaced():
         # Starting now would fail on missing modules (nf_tables, overlay); they start on the next boot.
         run("sudo", "systemctl", "enable", *sorted(services))
