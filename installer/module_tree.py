@@ -1,8 +1,9 @@
 """One interactive projection of the same dependency graph used by install."""
 import curses
+from collections import Counter
 from dataclasses import dataclass
 
-from catalog import resolve, reasons, options_for
+from catalog import module_packages, resolve, reasons, options_for
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,8 @@ class Row:
     module: str
     option: str | None
     children: bool
+    # Set on the read-only package lines under a module: (name here, status, modules needing it).
+    package: tuple | None = None
 
 
 class Scrollable:
@@ -48,6 +51,11 @@ class ModuleTree(Scrollable):
         for key, names in (saved or {}).items():
             if key in self.items:
                 self.features[key] = set(names).intersection(self.items[key]["options"])
+        # Each module's own packages, with the distro's names and whether they're new here.
+        self.packages = {k: module_packages(self.items[k]) for k in self.available}
+        uses = Counter(common for rows in self.packages.values() for common in {row[0] for row in rows})
+        self.users = {common: sorted(k for k, rows in self.packages.items() if common in {r[0] for r in rows})
+                      for common, n in uses.items() if n > 1}
         self.open = set()
         self.cursor = self.top = 0
         self.rows = []
@@ -91,9 +99,14 @@ class ModuleTree(Scrollable):
             if owner is not None:
                 children.extend((owner, opt) for opt in self.items[owner]["options"] if "." not in opt)
             children.extend((dep, None) for dep in deps)
-            self.rows.append(Row(path, prefix, module, option, bool(children)))
+            packages = self.packages.get(module, []) if option is None else []
+            self.rows.append(Row(path, prefix, module, option, bool(children or packages)))
             if path not in self.open:
                 return
+            for i, (common, name, status) in enumerate(packages):
+                last = i == len(packages) - 1 and not children
+                self.rows.append(Row(path + ("package:" + common,), indent + ("└─ " if last else "├─ "), module,
+                                     None, False, (name, status, self.users.get(common, []))))
             for i, (child, opt) in enumerate(children):
                 last = i == len(children) - 1
                 suffix = "." + opt if opt else child
@@ -113,6 +126,10 @@ class ModuleTree(Scrollable):
 
     def describe(self, i):
         row = self.rows[i]
+        if row.package:
+            name, status, users = row.package
+            count = f" ({len(users)})" if users else ""
+            return f"{row.prefix}  {name}{count}  · {status}", "muted"
         key, opt = row.module, row.option
         item = self.items[key]
         arrow = ("▾" if row.path in self.open else "▸") if row.children else " "
@@ -152,10 +169,13 @@ class ModuleTree(Scrollable):
         return f"{row.prefix}{arrow} {mark} {name}", role
 
     def automatic(self, row):
-        return row.option is None and row.module in self.plan.modules and row.module not in self.chosen
+        return row.package is None and row.option is None and row.module in self.plan.modules and row.module not in self.chosen
 
     def hint(self):
         row = self.rows[self.cursor]
+        if row.package:
+            name, status, users = row.package
+            return f"{name}: {status}" + (" · needed by " + ", ".join(users) if users else "")
         key, opt = row.module, row.option
         if opt:
             spec = self.items[key]["options"][opt]
@@ -171,7 +191,8 @@ class ModuleTree(Scrollable):
             if self.automatic(row):
                 return f"{key} required by {why} · change parent feature"
             return f"{key} required by {why}"
-        return key + "  ·  " + ", ".join(self.items[key].get("packages", []))
+        return key + "  ·  " + (", ".join(row[1] for row in self.packages.get(key, []))
+                                or ", ".join(self.items[key].get("packages", [])))
 
     def handle(self, key, rows):
         row = self.rows[self.cursor]
@@ -196,6 +217,8 @@ class ModuleTree(Scrollable):
             elif len(row.path) > 1:
                 self.cursor = next(i for i, r in enumerate(self.rows) if r.path == row.path[:-1])
         elif key in (32, ord("a"), ord("n")):
+            if row.package:
+                return
             if row.option:
                 selection = self.features[row.module]
                 parent = row.option.rpartition(".")[0]

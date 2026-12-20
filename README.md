@@ -63,13 +63,20 @@ Add `--dry-run` to preview a selection. An explicit profile with dry-run or chec
 
 In a terminal the plan is a short summary, every question comes first (the plan, the yay-bin recipe if needed, your sudo password once), and then each step is one line with a spinner or a bar:
 
-The plan is told per module: ✓ installs what it needs, ◐ works but some extras aren't packaged on this distro, and modules with nothing new share one line. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
+Package names live in the module menu, not in the plan. Open a module with → and its packages are listed under it, by the name this distro uses (`docker.io` on Debian, `docker` on Arch), each marked `new`, `installed` or `not packaged here`. A package that more than one module needs carries the number of modules in brackets, e.g. `git (3)`; one used by a single module has no number. Highlight a package to see which modules need it. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
 
 ```text
-Packages (apt):
-  ✓ gtk       dbus, dconf-cli, gnome-themes-extra +3
-  ◐ nvim      imagemagick, neovim, ripgrep +2 · not packaged here: mermaid-cli
-  · already set up or config only: bash, git
+▾ [x] Development / Neovim
+├─   neovim  · new
+├─   git (3)  · installed
+├─   mermaid-cli  · not packaged here
+├─   [x] Python LSP
+```
+
+The plan then only counts them, and the log lists every name:
+
+```text
+Packages (apt): 26 new, 2 not packaged here
 ```
 
 ```text

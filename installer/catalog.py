@@ -19,6 +19,19 @@ MACHINE = platform.machine()
 BACKEND = None
 # installable(package, package_names) -> bool for this machine, or None to skip the check.
 INSTALLABLE = None
+# status(package, package_names, source=None) -> (name here, "new" | "installed" | "not packaged here"),
+# or None when packages aren't looked at (configs only). Feeds the module menu.
+PACKAGE_STATUS = None
+
+
+def module_packages(item):
+    """A module's own packages as (common name, name here, status), extra sources for this backend included."""
+    if PACKAGE_STATUS is None:
+        return []
+    rows = [(p, *PACKAGE_STATUS(p, item.get("package_names", {}))) for p in item.get("packages", [])]
+    for source, names in item.get("extra", {}).get(BACKEND, {}).items():
+        rows += [(n, *PACKAGE_STATUS(n, {}, source)) for n in names]
+    return rows
 
 
 def available(spec, variant, machine=None, core=None, names=None):
@@ -160,14 +173,12 @@ class Plan:
     # Record every incoming edge, including repeated uses of shared modules.
     required_by: dict = field(default_factory=dict)
     packages: set = field(default_factory=set)
-    # package (common name, or extra source name) -> the first module that asked for it, for the plan display
-    owners: dict = field(default_factory=dict)
     # (backend, source) -> names, from [extra.<backend>] tables
     extra: dict = field(default_factory=dict)
     # distro ID or backend -> {common name: distro name, or False for "not packaged"}
     package_names: dict = field(default_factory=dict)
     services: set = field(default_factory=set)
-    # Groups the user joins, units reloaded after /etc changes, home files that must exist first.
+    # Groups the user joins, units reloaded after /etc changes.
     groups: set = field(default_factory=set)
     reload: set = field(default_factory=set)
     user_services: set = field(default_factory=set)
@@ -196,19 +207,11 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
     machine = machine or MACHINE
     visiting = []
 
-    def collect(spec, owner):
+    def collect(spec):
         plan.packages.update(spec.get("packages", []))
-        for package in spec.get("packages", []):
-            # A module named after the package (git, kitty) owns it over modules that merely use it.
-            if package == owner:
-                plan.owners[package] = owner
-            else:
-                plan.owners.setdefault(package, owner)
         for backend, sources in spec.get("extra", {}).items():
             for source, names in sources.items():
                 plan.extra.setdefault((backend, source), set()).update(names)
-                for name in names:
-                    plan.owners.setdefault(name, owner)
         for key, table in spec.get("package_names", {}).items():
             plan.package_names.setdefault(key, {}).update(table)
         plan.services.update(spec.get("services", []))
@@ -250,16 +253,16 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             require(key, dep)
         for opt in active:
             spec = options[opt]
-            collect(spec, key)
+            collect(spec)
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
-        collect(item, key)
+        collect(item)
         for rel in item.get("local_files", []):
             plan.local_files.setdefault(rel, key)
         if (extra / "variant.toml").exists():
             override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
             package_tables(extra / "variant.toml", override)
-            collect(override, key)
+            collect(override)
             for dep in override.get("dependencies", []):
                 require(key, dep)
         if not graph_only and (file_scope is None or key in file_scope):

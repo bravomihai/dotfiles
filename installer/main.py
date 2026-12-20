@@ -114,6 +114,8 @@ def main():
         # core packages this distro can't install, and plans the packages later.
         inventory = functools.cache(lambda: (backend.installed(), backend.index()))
         catalog_module.INSTALLABLE = lambda package, names: bootstrap.installable(backend, package, names, *inventory())
+        catalog_module.PACKAGE_STATUS = lambda package, names, source=None: package_status(
+            backend, package, names, source, *inventory())
     home = Path.home().resolve()
     state = state_dir(home) / "selection.json"
     previous = json.loads(state.read_text()) if state.is_file() else {}
@@ -222,47 +224,28 @@ def orphaned_services(items, plan, backend, skipped):
     return dropped
 
 
-def module_view(plan, request, backend, installed, index, limit=3):
-    """The plan as you picked it: one line per module, packages capped at `limit`.
+def package_count(plan, request, backend, installed, index):
+    """One line for the short plan; which package belongs to which module is in the menu, every name in the log."""
+    new = len(request.official) + len(request.aur)
+    missing = sum(not bootstrap.installable(backend, p, plan.package_names, installed, index) for p in plan.packages)
+    if not new and not missing:
+        return []
+    parts = [f"{new} new" if new else "nothing new"] + ([f"{missing} not packaged here"] if missing else [])
+    return [f"Packages ({backend.name}): " + ", ".join(parts)]
 
-    ✓ installs everything new it needs; ◐ works, but some extras aren't
-    packaged here; modules with nothing new share one line.
-    """
-    new, missing = {}, {}
-    for package, owner in plan.owners.items():
-        extra = next(((b, src) for (b, src), names in plan.extra.items() if package in names), None)
-        if extra:
-            if extra[0] != backend.name:
-                missing.setdefault(owner, []).append(package)
-            elif package in request.aur:
-                new.setdefault(owner, []).append(package)
-            continue
-        if not bootstrap.installable(backend, package, plan.package_names, installed, index):
-            missing.setdefault(owner, []).append(package)
-        elif (name := backend.name_for(package, plan.package_names)) in request.official:
-            new.setdefault(owner, []).append(name)
 
-    def names(values):
-        values = sorted(set(values))
-        return ", ".join(values[:limit]) + (f" +{len(values) - limit}" if len(values) > limit else "")
-
-    width = max(map(len, plan.modules), default=0)
-    lines, ready = [], []
-    for key in plan.modules:
-        if key not in new and key not in missing:
-            ready.append(key)
-            continue
-        mark = progress.GLYPHS["part"] if key in missing else progress.GLYPHS["done"]
-        parts = [names(new[key])] if key in new else ["nothing new"]
-        if key in missing:
-            parts.append("not packaged here: " + names(missing[key]))
-        lines.append(f"  {mark} {key:<{width}}  " + " · ".join(parts))
-    for owner in set(new) - set(plan.modules):
-        lines.append(f"  {progress.GLYPHS['done']} {owner:<{width}}  {names(new[owner])}")
-    header = [f"Packages ({backend.name}):"] if lines else []
-    if ready:
-        lines.append(f"  {progress.GLYPHS['rest']} already set up or config only: " + ", ".join(ready))
-    return header + lines
+def package_status(backend, package, names, source, installed, index):
+    """How one package stands on this machine, under the name this distro uses."""
+    name = package if source else backend.name_for(package, names)
+    if name is None:
+        return package, "not packaged here"
+    if name in installed:
+        return name, "installed"
+    if source:
+        return name, f"new ({source})"
+    if index is not None and name not in index:
+        return name, "not packaged here"
+    return name, "new"
 
 
 def unit_names(units):
@@ -434,10 +417,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             plan.packages |= extras
             for source, names in extras_sources.items():
                 plan.extra.setdefault(source, set()).update(names)
-                for name in names:
-                    plan.owners.setdefault(name, "extra-packages")
-            for name in extras:
-                plan.owners.setdefault(name, "extra-packages")
             listed = extras | {f"{s[1]}:{n}" for s, names in extras_sources.items() for n in names}
             report(f"Extra packages from {extras_file}:", *sorted(listed))
         installed, index = inventory() if inventory else (backend.installed(), backend.index())
@@ -456,7 +435,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         # Build steps (the AUR helper) stay visible; package lists show per module instead.
         report(*line, keep=line[0].startswith("Build"))
     if backend is not None and not args.configs_only:
-        brief.extend(module_view(plan, request, backend, installed, index))
+        brief.extend(package_count(plan, request, backend, installed, index))
     for (schema, key), value in desktop.items():
         report("User setting:", schema, key, "→", value)
     # The short plan names what changes; replacements, backups and reloads are in the full plan (and the log).

@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import subprocess
+import curses
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -200,14 +201,42 @@ class CoreAndViewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "core packages"):
                 catalog(Path(tmp))
 
-    def test_view_groups_by_module_and_caps_names(self):
+    def test_plan_counts_packages(self):
         import main
         self.use(self.index)
         plan = resolve(catalog(), ["nvim", "node", "bash"], "desktop", graph_only=True)
         request = bootstrap.packages(plan, {"bash"}, self.apt, self.index)
-        lines = main.module_view(plan, request, self.apt, {"bash"}, self.index)
-        self.assertEqual(lines[0], "Packages (apt):")
-        nvim = next(l for l in lines if " nvim " in l)
-        self.assertIn("◐", nvim)
-        self.assertIn("not packaged here: imagemagick, mermaid-cli, tree-sitter-cli", nvim)
-        self.assertTrue(any(l.strip().startswith("· already set up or config only:") and "bash" in l for l in lines))
+        [line] = main.package_count(plan, request, self.apt, {"bash"}, self.index)
+        self.assertRegex(line, r"^Packages \(apt\): \d+ new, \d+ not packaged here$")
+        request.official.clear()
+        self.assertIn("nothing new", main.package_count(plan, request, self.apt, set(), self.index)[0])
+
+    def test_package_status_uses_the_distro_name(self):
+        import main
+        status = lambda p, names, source=None: main.package_status(self.apt, p, names, source, {"git"}, self.index)
+        self.assertEqual(status("git", {}), ("git", "installed"))
+        self.assertEqual(status("networkmanager", {"debian": {"networkmanager": "network-manager"}}),
+                         ("network-manager", "new"))
+        self.assertEqual(status("mermaid-cli", {}), ("mermaid-cli", "not packaged here"))
+        self.assertEqual(status("cuda", {"debian": {"cuda": False}}), ("cuda", "not packaged here"))
+        self.assertEqual(status("yay-bin", {}, "aur"), ("yay-bin", "new (aur)"))
+
+    def test_menu_lists_packages_under_modules_and_counts_shared_ones(self):
+        import main
+        from module_tree import ModuleTree
+        self.catalog_module.PACKAGE_STATUS = lambda p, names, source=None: main.package_status(
+            self.apt, p, names, source, {"git"}, self.index)
+        self.addCleanup(setattr, self.catalog_module, "PACKAGE_STATUS", None)
+        tree = ModuleTree(catalog(), "desktop", ["nvim", "git", "bash"], [])
+        tree.cursor = next(i for i, r in enumerate(tree.rows) if r.module == "nvim")
+        tree.handle(curses.KEY_RIGHT, 40)
+        lines = [tree.describe(i)[0] for i, r in enumerate(tree.rows) if r.package]
+        # git is in both nvim and git; ripgrep only in nvim.
+        self.assertTrue(any(l.endswith(" git (2)  · installed") for l in lines), lines)
+        self.assertTrue(any(l.endswith(" ripgrep  · new") for l in lines), lines)
+        self.assertTrue(any(l.endswith(" mermaid-cli  · not packaged here") for l in lines), lines)
+        tree.cursor = next(i for i, r in enumerate(tree.rows) if r.package and r.package[0] == "git")
+        self.assertEqual(tree.hint(), "git: installed · needed by git, nvim")
+        before = set(tree.chosen)
+        tree.handle(32, 40)
+        self.assertEqual(tree.chosen, before)
