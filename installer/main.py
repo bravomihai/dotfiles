@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -503,6 +504,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         root = packages_pending or system or services or groups or rebuild
         if sys.stdin.isatty() and root:
             progress.sudo_keepalive()
+        started = time.monotonic()
         try:
             with progress.hold_keys(), progress.quiet_console() if root else contextlib.nullcontext():
                 apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
@@ -517,8 +519,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
               "then run ./install.sh --check")
     save_selection()
-    print(f"Done. Full log: {reporter.log_path}")
     print("Not included, set up by hand (README): SSH keys-only login, ntfy push poke")
+    print(f"Full log: {reporter.log_path}")
+    print(f"Done ({progress.elapsed(time.monotonic() - started)})")
 
 
 def apply_steps(plan, home, request, backend, desktop, system, services, image_tool,

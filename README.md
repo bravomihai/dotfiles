@@ -80,13 +80,13 @@ Packages (apt): 26 new, 2 not packaged here
 ```
 
 ```text
- ✓ Packages          169/169  23s
- ✓ User files            9/9  0s
- ✓ System files          3/3  0s
+ ✓ Packages          169/169
+ ✓ User files            9/9
+ ✓ System files          3/3
  ⠹ System services   docker, fail2ban
 ```
 
-Every run that applies something writes everything to `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The run ends with `Done. Full log: <path>`. The log starts with the command and the full plan (every file and package), then each step with the commands it ran, all their output, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal:
+Every run that applies something writes everything to `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The run ends with `Full log: <path>` and, on its own last line, `Done (3m12s)` with the total time; each step's own time is in the log. The log starts with the command and the full plan (every file and package), then each step with the commands it ran, all their output, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal:
 
 ```bash
 less ~/.local/state/dotfiles/logs/latest.log

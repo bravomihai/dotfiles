@@ -103,8 +103,10 @@ class Reporter:
         mark = GLYPHS["done"] if ok else GLYPHS["fail"]
         line = f" {mark} {step.title:<16} {step.summary()}".rstrip()
         clear = "\r\x1b[2K" if self.live else ""
+        # The screen gets one total at the end; each step's time goes to the log.
+        self._write_log(f"<== {step.title}: {'ok' if ok else 'failed'} after {elapsed(time.monotonic() - step.started)}")
         with self._lock:
-            print(f"{clear}{line}  {_elapsed(time.monotonic() - step.started)}", file=self.stream, flush=True)
+            print(f"{clear}{line}", file=self.stream, flush=True)
 
     def _spin(self):
         frame = 0
@@ -188,7 +190,7 @@ class Step:
         return self.detail if self.detail and not self.detail.endswith("…") else ""
 
 
-def _elapsed(seconds):
+def elapsed(seconds):
     seconds = int(seconds)
     return f"{seconds // 60}m{seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
 

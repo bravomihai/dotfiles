@@ -145,8 +145,10 @@ class TerminalTests(unittest.TestCase):
 
     def test_quiet_plan_and_progress(self):
         self.launch("bash", preview=False)
-        output = self.until(b"ntfy push poke")
-        self.assertIn(b"Done. Full log: ", output)
+        output = self.until(b"Done (")
+        self.assertRegex(output, rb"Full log: \S+\r?\n$")
+        self.assertRegex(self.until(b")"), rb"^\d+s$")
+        self.assertNotRegex(output, rb"User files +\S+ +\d+s")
         self.assertIn(b"Not included, set up by hand (README)", output)
         self.assertIn(b"User files: ", output)
         self.assertNotIn(b"  create ", output)
