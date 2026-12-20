@@ -64,6 +64,18 @@ class CapabilityTests(unittest.TestCase):
         run.assert_called_once_with("sudo", "systemctl", "reload-or-restart", "a.service")
 
 
+class KernelTests(unittest.TestCase):
+    @patch("apply.run")
+    def test_services_only_enabled_after_kernel_upgrade(self, run):
+        with patch("apply.kernel_replaced", return_value=True):
+            apply.deploy_system({}, {"docker.service"})
+        run.assert_called_once_with("sudo", "systemctl", "enable", "docker.service")
+        run.reset_mock()
+        with patch("apply.kernel_replaced", return_value=False):
+            apply.deploy_system({}, {"docker.service"})
+        run.assert_called_once_with("sudo", "systemctl", "enable", "--now", "docker.service")
+
+
 class SyntaxTests(unittest.TestCase):
     def test_nftables_ruleset_loads_twice(self):
         ruleset = ROOT / "modules/firewall/system/etc/dotfiles/nftables.conf"

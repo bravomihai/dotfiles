@@ -20,7 +20,7 @@ import preferences
 import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
-from apply import (changes, deploy_home, deploy_system, detach, enable_user, guard, inactive, join_groups,
+from apply import (changes, deploy_home, kernel_replaced, deploy_system, detach, enable_user, guard, inactive, join_groups,
                    missing_groups, reload_running, state_dir, unmet,
                    link_matches, output, present, system_changes)
 
@@ -403,7 +403,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         reload_running(plan.reload)
     join_groups(groups)
     if services and inactive(services):
-        raise ValueError("Check systemd service status")
+        if not kernel_replaced():
+            raise ValueError("Check systemd service status")
+        print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
+              "then run ./install.sh --check")
     save_selection()
     print("Done. No session reload requested.")
 

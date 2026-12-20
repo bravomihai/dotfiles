@@ -168,8 +168,17 @@ def deploy_system(files, services):
         run("sudo", "install", "-D", "-m", "755" if os.access(src, os.X_OK) else "644", src, dest)
     if files:
         run("sudo", "systemctl", "daemon-reload")
-    if services:
+    if services and kernel_replaced():
+        # Starting now would fail on missing modules (nf_tables, overlay); they start on the next boot.
+        run("sudo", "systemctl", "enable", *sorted(services))
+    elif services:
         run("sudo", "systemctl", "enable", "--now", *sorted(services))
+
+
+def kernel_replaced():
+    """A package upgrade removed the running kernel's modules, so new kernel features need a reboot."""
+    release = os.uname().release
+    return not any(Path(base, release).is_dir() for base in ("/usr/lib/modules", "/lib/modules"))
 
 
 def inactive(services, user=False):
