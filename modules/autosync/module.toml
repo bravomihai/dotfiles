@@ -1,4 +1,4 @@
-name = "Auto-sync: pull signed commits and run --sync"
+name = "Auto-sync dotfiles"
 category = "System"
 packages = ["git", "python"]
 user_services = ["dotfiles-sync.timer"]
