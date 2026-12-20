@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootstrap
+import hosts
 import catalog as catalog_module
 import menu
 import preferences
@@ -81,6 +82,7 @@ def main():
         parser.error("--remove needs explicit module names")
     if args.profile and args.variant:
         parser.error("choose --profile or --variant")
+    host = hosts.load(hosts.name(), profiles)
     backend = bootstrap.detect()
     catalog_module.BACKEND = backend.name if backend else "none"
     home = Path.home().resolve()
@@ -90,7 +92,7 @@ def main():
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
     nav = menu.Navigation()
-    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend))
+    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host))
 
 
 def usable(items, key, variant):
@@ -102,8 +104,9 @@ def usable(items, key, variant):
     return True
 
 
-def configure(args, items, profiles, parser, home, state, previous, nav, backend=None):
+def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None):
     profile = args.profile
+    notes = []
     scope = set(args.modules) if args.sync and args.modules else None
     replay = args.sync or (args.check and not profile and not args.modules)
     if replay:
@@ -113,12 +116,21 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             unknown = scope.difference(previous["options"])
             if unknown:
                 parser.error("Not in saved selection: " + ", ".join(sorted(unknown)))
+    if not replay and not profile and not args.modules and host:
+        profile = host.profile
+        notes.append(f"Profile: {profile} (from hosts/{host.path.name})")
     if not replay and not profile and not args.modules:
         if args.check:
             parser.error("specify modules or --profile for noninteractive inspection")
         last = previous.get("profile") or previous.get("variant")
+        if last not in profiles:
+            # A guess only preselects; it never applies on its own.
+            last, rule = hosts.detect()
+            print(f"Suggested profile: {last} ({rule})")
         profile = nav.select(
             "Profile", {name: name for name in profiles}, [last] if last in profiles else [], single=True)[0]
+    if host and host.profile != (previous.get("profile") if replay else profile):
+        host = None
     nav.scope = profile
     preset = profiles.get(profile, {})
     variant = preset.get("variant", args.variant or previous.get("variant", "generic"))
@@ -129,6 +141,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     nav.saved = {**saved.get("options", {}), **saved.get("preferences", {})}
     nav.preferences = {}
     initial = preset.get("modules", [])
+    if host and not replay:
+        initial = host.roots(initial)
     # A profile is a wish list: drop what this machine can't run instead of failing.
     dropped = [m for m in initial if not usable(items, m, variant)]
     initial = [m for m in initial if m not in dropped]
@@ -156,6 +170,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     plan = resolve(items, roots, variant, chooser, file_scope=scope)
     if scope and scope.difference(plan.modules):
         parser.error("Requested module is no longer active in this checkout.")
+    if host and not scope:
+        plan.generated.update(host.render_vars())
     if not args.remove:
         roots = plan.independent(roots)
 
@@ -172,7 +188,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         else:
             remember(home, roots, plan, previous, profile, preferences)
 
-    summary = [f"Variant: {variant}"]
+    summary = notes + [f"Variant: {variant}"]
     if backend is None and not args.configs_only:
         summary.append("No supported package manager found. User settings only.")
         args.configs_only = True
