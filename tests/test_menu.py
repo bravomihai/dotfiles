@@ -402,3 +402,37 @@ class ConsoleRepaintTests(unittest.TestCase):
         # Both frames paint every line, though nothing changed in between.
         self.assertEqual(sum("Only" in w for w in writes), 2)
 
+
+class EarlySudoTests(unittest.TestCase):
+    def run_installer(self, *args):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        bin_dir = Path(tmp.name) / "bin"
+        bin_dir.mkdir()
+        log = Path(tmp.name) / "sudo.log"
+        (bin_dir / "sudo").write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+        (bin_dir / "sudo").chmod(0o755)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        termios.tcsetwinsize(slave, (12, 88))
+        env = dict(os.environ, HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config", TERM="xterm-256color",
+                   PATH=f"{bin_dir}:{os.environ['PATH']}")
+        proc = subprocess.Popen([ROOT/"install.sh", *args], stdin=slave, stdout=slave, stderr=slave,
+                                env=env, cwd=tmp.name)
+        self.addCleanup(proc.kill)
+        output = b""
+        end = time.monotonic() + 8
+        while b"Profile" not in output and b"Modules" not in output and time.monotonic() < end:
+            if select.select([master], [], [], 0.5)[0]:
+                output += os.read(master, 65536)
+        os.write(master, b"q")
+        proc.wait(5)
+        return log.read_text() if log.exists() else ""
+
+    def test_sudo_is_asked_before_the_menu(self):
+        self.assertIn("-v", self.run_installer().splitlines()[:1])
+
+    def test_previews_never_ask(self):
+        self.assertEqual(self.run_installer("--dry-run"), "")
+

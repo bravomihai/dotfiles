@@ -127,7 +127,14 @@ def main():
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
     nav = menu.Navigation()
-    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
+    # A run that can install asks for sudo up front, before the menu, so the kernel can be kept off
+    # a text console for the whole run. Previews, checks and user-file-only runs never need it.
+    early = (sys.stdin.isatty() and os.geteuid() != 0
+             and not (args.check or args.dry_run or args.configs_only or args.sync or args.remove))
+    if early:
+        progress.sudo_keepalive()
+    with progress.quiet_console() if early else contextlib.nullcontext():
+        return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
                                          inventory))
 
 

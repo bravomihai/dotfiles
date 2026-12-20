@@ -270,9 +270,16 @@ def configure(state=None, plan=()):
     return current
 
 
+_sudo_warm = False
+
+
 def sudo_keepalive():
-    """Ask for the sudo password once, before any step, and keep it warm."""
+    """Ask for the sudo password once, at the start, and keep it warm. Later calls do nothing."""
+    global _sudo_warm
+    if _sudo_warm:
+        return
     subprocess.run(["sudo", "-v"], check=True)
+    _sudo_warm = True
 
     def refresh():
         while True:

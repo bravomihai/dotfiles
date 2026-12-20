@@ -61,7 +61,7 @@ Add `--dry-run` to preview a selection. An explicit profile with dry-run or chec
 
 ## What a run looks like
 
-In a terminal the plan is a short summary, every question comes first (the plan, the yay-bin recipe if needed, your sudo password once), and then each step is one line with a spinner or a bar:
+In a terminal the plan is a short summary, every question comes first (your sudo password once, before the menu; then the plan and the yay-bin recipe if needed), and then each step is one line with a spinner or a bar:
 
 Package names live in the module menu, not in the plan. Open a module with → and its packages are listed under it, by the name this distro uses (`docker.io` on Debian, `docker` on Arch), each marked `new`, `installed` or `not packaged here`. A package that more than one module needs carries the number of modules in brackets, e.g. `git (3)`; one used by a single module has no number. Highlight a package to see which modules need it. Modules whose core packages this distro doesn't have (Hyprland on Debian, for example) aren't offered at all.
 
@@ -96,7 +96,7 @@ When the plan lists `Groups`, log out and back in after the run: group membershi
 
 If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus. `--dry-run` and `--check` still print the full plan, since nothing runs.
 
-On a bare text console (a tty before any desktop, or a serial line), the kernel prints its own messages straight onto the screen, past any redirect: Docker loading its network modules, journald restarting. For the length of the steps the installer turns the console's kernel log level down to emergencies only (`dmesg -n 1`) and puts the old level back afterwards, even after a failure or Ctrl+C. The messages still land in `journalctl -k`. In a terminal emulator or over SSH the level is left alone. The menu comes before the sudo password, so it can't turn the level down; on a text console it repaints itself every second instead, which wipes a stray kernel line.
+On a bare text console (a tty before any desktop, or a serial line), the kernel prints its own messages straight onto the screen, past any redirect: Docker loading its network modules, journald restarting. For the whole run the installer turns the console's kernel log level down to emergencies only (`dmesg -n 1`) and puts the old level back afterwards, even after a failure or Ctrl+C. The messages still land in `journalctl -k`. In a terminal emulator or over SSH the level is left alone. Since the sudo password is asked before the menu, this covers the menu too (`--dry-run`, `--check`, `--sync` and `--configs-only` never ask for it; their menu repaints itself every second on a text console instead).
 
 ## Sync after pulling changes
 
