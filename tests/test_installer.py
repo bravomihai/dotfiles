@@ -46,7 +46,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("[+] networkmanager-dmenu", output)
 
     def test_sync_scope_and_full_restore(self):
-        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "silentmary", "--configs-only", answers="\n\n\n\ny\n")
         state = self.home/".local/state/dotfiles/selection.json"
         saved = state.read_bytes()
         layout = self.home/".config/waybar/layout.jsonc"
@@ -74,7 +74,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("No saved selection", self.cli("--sync", status=2))
         self.cli("kitty", "--configs-only")
         self.assertIn("Not in saved selection", self.cli("--sync", "nvim", status=2))
-        for args in [("-i",), ("--profile", "desktop"), ("--variant", "desktop"), ("--check",)]:
+        for args in [("-i",), ("--profile", "blackpearl"), ("--variant", "desktop"), ("--check",)]:
             self.cli("--sync", *args, status=2)
 
     def test_background_sync_refreshes_only_unedited_generated_files(self):
@@ -103,8 +103,21 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), old)
         self.assertEqual(next(self.home.glob(".local/state/dotfiles/backups/*/files/.config/nvim/dotfiles_options.lua")).read_text(), "custom")
 
+    def test_legacy_profile_keeps_saved_customizations(self):
+        state = self.home / ".local/state/dotfiles/selection.json"
+        state.parent.mkdir(parents=True)
+        old = {"version": 4, "profile": "desktop", "variant": "desktop", "roots": ["git"],
+               "options": {"git": []}, "others": {"laptop": {"profile": "laptop", "variant": "laptop",
+                                                            "roots": ["git"], "options": {"git": []}}}}
+        state.write_text(json.dumps(old))
+        for name in ("blackpearl", "silentmary"):
+            out = self.cli("--profile", name, "-i", "--dry-run", "--configs-only", answers="\n")
+            self.assertIn("[x] git", out)
+            self.assertNotIn("[x] hyprland", out)
+        self.assertEqual(json.loads(state.read_text()), old)
+
     def test_restore_profiles_and_module_edit(self):
-        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "silentmary", "--configs-only", answers="\n\n\n\ny\n")
         self.cli("waybar", "-i", "--configs-only", answers="n\n6\n\ny\n")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
@@ -114,16 +127,16 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("waybar", data["roots"])
         self.assertIn("nvim", data["roots"])
         self.assertNotIn("networkmanager-dmenu", data["options"])
-        self.cli("--profile", "desktop", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "blackpearl", "--configs-only", answers="\n\n\n\ny\n")
         prior = state.read_bytes()
-        output = self.cli("--profile", "laptop", "-i", "--dry-run", "--configs-only", answers="\n\n\n\n")
+        output = self.cli("--profile", "silentmary", "-i", "--dry-run", "--configs-only", answers="\n\n\n\n")
         self.assertIn("[x] waybar network", output)
         self.assertNotIn("[+] networkmanager-dmenu", output)
         self.assertEqual(state.read_bytes(), prior)
 
     def test_restore_profile_roots_even_without_file_changes(self):
-        self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
-        self.cli("--profile", "laptop", "--configs-only", answers="2\n\n\n\n\ny\n")
+        self.cli("--profile", "silentmary", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "silentmary", "--configs-only", answers="2\n\n\n\n\ny\n")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
         self.assertNotIn("bash", data["roots"])
@@ -155,7 +168,7 @@ class InstallerTests(unittest.TestCase):
     def test_dry_run_does_not_write(self):
         # The keyfile backend creates its directory even for a read.
         self.env["GSETTINGS_BACKEND"] = "memory"
-        self.cli("--profile", "laptop", "--configs-only", "--dry-run")
+        self.cli("--profile", "silentmary", "--configs-only", "--dry-run")
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_cancel(self):
@@ -215,9 +228,9 @@ class InstallerTests(unittest.TestCase):
             self.assertIn("config ok", p.stdout + p.stderr)
 
     def test_profiles(self):
-        for variant in ["generic", "laptop", "desktop"]:
-            with self.subTest(variant=variant):
-                self.cli("--profile", variant, "--configs-only", answers="\n\n\n\ny\n")
+        for profile, variant in [("generic", "generic"), ("silentmary", "laptop"), ("blackpearl", "desktop")]:
+            with self.subTest(profile=profile):
+                self.cli("--profile", profile, "--configs-only", answers="\n\n\n\ny\n")
                 self.cli("--check", "--configs-only")
                 self.verify_hypr()
                 bar = json.loads((self.home/".config/waybar/layout.jsonc").read_text())
@@ -297,7 +310,8 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(plan.system or plan.services or plan.extra)
 
     def test_menu_default_profile(self):
-        self.cli("--configs-only", answers="3\n\n\n\n\ny\n")
+        profiles = sorted(p.stem for p in (ROOT / "profiles").glob("*.toml"))
+        self.cli("--configs-only", answers=f"{profiles.index('generic') + 1}\n\n\n\n\ny\n")
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
         self.assertFalse((self.home/".config/openrgb").exists())
 
@@ -389,7 +403,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse((self.home/".local/state").exists())
 
     def test_restore_rejects_module_args(self):
-        self.cli("--restore", "--profile", "desktop", status=2)
+        self.cli("--restore", "--profile", "blackpearl", status=2)
 
 
 class DiffTests(unittest.TestCase):

@@ -1,2 +1,2 @@
 # Point a machine here with: echo desktop > ~/.config/dotfiles/host
-profile = "desktop"
+profile = "blackpearl"

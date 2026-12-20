@@ -70,7 +70,8 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Linux dotfiles. No arguments opens the profile menu.")
     parser.add_argument("modules", nargs="*", help="module names, with all default features")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
-    parser.add_argument("--profile", choices=profiles, help="interactive installation preset")
+    parser.add_argument("--profile", choices=profiles, type=lambda name: hosts.profile_name(name, profiles),
+                        help="interactive installation preset")
     parser.add_argument("--variant", choices=VARIANTS)
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
@@ -125,6 +126,9 @@ def main():
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
     upgrade_selection(previous)
+    for entry in [previous, *previous.get("others", {}).values()]:
+        if entry.get("profile"):
+            entry["profile"] = hosts.profile_name(entry["profile"], profiles)
     gone = forget_removed(previous, items)
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
@@ -307,13 +311,16 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if not replay and not profile and not args.modules:
         if args.check:
             parser.error("specify modules or --profile for noninteractive inspection")
-        last = previous.get("profile") or previous.get("variant")
+        last = previous.get("profile")
         if last not in profiles:
             # A guess only preselects; it never applies on its own.
-            last, _ = hosts.detect()
-            print(f"Suggested profile: {last}")
-        profile = nav.select(
-            "Profile", {name: name for name in profiles}, [last] if last in profiles else [], single=True)[0]
+            variant = previous.get("variant") or hosts.detect()[0]
+            last = hosts.suggest(profiles, variant)
+            if last:
+                print(f"Suggested profile: {last}")
+        labels = {name: f"{name} ({spec['variant']})" if "variant" in spec else name
+                  for name, spec in profiles.items()}
+        profile = nav.select("Profile", labels, [last] if last else [], single=True)[0]
     if host and host.profile != (previous.get("profile") if replay else profile):
         host = None
     nav.scope = profile

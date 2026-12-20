@@ -19,6 +19,23 @@ from catalog import NAME, ROOT, MACHINE, read
 PORTABLE = {"8", "9", "10", "14", "31", "32"}
 
 
+# Old preset names were also variant names. Exact user-defined names win.
+RENAMED = {"desktop": "blackpearl", "laptop": "silentmary", "server": "dutchman"}
+
+
+def profile_name(name, profiles):
+    if name in profiles:
+        return name
+    return RENAMED.get(name, name)
+
+
+def suggest(profiles, variant):
+    """Prefer the shipped machine for this variant, then a matching custom profile."""
+    preferred = profile_name(variant, profiles)
+    matches = [name for name, spec in profiles.items() if spec.get("variant") == variant]
+    return preferred if preferred in matches else next(iter(matches), None)
+
+
 @dataclass
 class Host:
     name: str
@@ -60,16 +77,17 @@ def load(host_name, profiles, root=ROOT):
         value = data.get(key, [])
         if not isinstance(value, list) or not all(isinstance(m, str) and re.fullmatch(NAME, m) for m in value):
             raise ValueError(f"{path}: invalid {key}")
-    if data.get("profile") not in profiles:
+    profile = data.get("profile")
+    if not isinstance(profile, str) or profile_name(profile, profiles) not in profiles:
         raise ValueError(f"{path}: unknown profile {data.get('profile')!r}")
     if not isinstance(data.get("vars", {}), dict):
         raise ValueError(f"{path}: vars must be a table")
-    return Host(host_name, path, data["profile"], data.get("extra", []), data.get("skip", []),
+    return Host(host_name, path, profile_name(profile, profiles), data.get("extra", []), data.get("skip", []),
                 data.get("vars", {}))
 
 
 def detect(sysfs=Path("/sys"), machine=None):
-    """Best guess at a profile and the rule that produced it."""
+    """Best guess at a device variant and the rule that produced it."""
     chassis = sysfs / "class/dmi/id/chassis_type"
     if chassis.is_file() and chassis.read_text().strip() in PORTABLE:
         return "laptop", "DMI chassis type is portable"

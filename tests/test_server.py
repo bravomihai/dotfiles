@@ -24,7 +24,7 @@ class ServerPlanTests(unittest.TestCase):
         self.assertEqual(plan.package_names["debian"]["docker"], "docker.io")
 
     def test_server_profile_resolves_headless(self):
-        modules = read(ROOT / "profiles/server.toml", {"variant", "modules"})["modules"]
+        modules = read(ROOT / "profiles/dutchman.toml", {"variant", "modules"})["modules"]
         plan = resolve(catalog(), modules, "server")
         self.assertFalse(plan.links.keys() & {Path(".config/hypr/hyprland.lua")})
         targets = {str(p) for p in plan.system}

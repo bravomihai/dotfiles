@@ -51,6 +51,18 @@ class HostTests(unittest.TestCase):
         for path in (ROOT / "hosts").glob("*.toml"):
             self.assertIsNotNone(hosts.load(path.stem, profiles))
 
+    def test_named_profiles_and_legacy_aliases(self):
+        profiles = {p.stem: hosts.read(p, {"variant", "modules"}) for p in (ROOT / "profiles").glob("*.toml")}
+        for variant, name, alias in [("desktop", "blackpearl", "desktop"), ("laptop", "silentmary", "laptop"),
+                                     ("server", "dutchman", "pi")]:
+            self.assertEqual(hosts.suggest(profiles, variant), name)
+            self.assertEqual(hosts.load(alias, profiles).profile, name)
+            self.assertEqual(hosts.profile_name(variant, profiles), name)
+            self.assertEqual(profiles[name]["variant"], variant)
+        self.assertEqual(hosts.load("vm", profiles).profile, "dutchman")
+        self.assertEqual(hosts.suggest({"mine": {"variant": "desktop"}}, "desktop"), "mine")
+        self.assertEqual(hosts.profile_name("desktop", {"desktop", "blackpearl"}), "desktop")
+
     def test_detect(self):
         sysfs = self.tmp / "sys"
         self.assertEqual(hosts.detect(sysfs, "x86_64")[0], "desktop")
@@ -68,7 +80,7 @@ class HostTests(unittest.TestCase):
         proc = subprocess.run([ROOT / "install.sh", "--dry-run", "--configs-only"], env=env, cwd=self.tmp,
                               input="\n" * 10, capture_output=True, text=True, timeout=30)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("Profile: server (from hosts/pi.toml)", proc.stdout)
+        self.assertIn("Profile: dutchman (from hosts/pi.toml)", proc.stdout)
         self.assertIn("Variant: server", proc.stdout)
         self.assertNotIn("hyprland", proc.stdout)
 

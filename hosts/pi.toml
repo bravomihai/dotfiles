@@ -1,2 +1,2 @@
 # Point a machine here with: echo pi > ~/.config/dotfiles/host
-profile = "server"
+profile = "dutchman"

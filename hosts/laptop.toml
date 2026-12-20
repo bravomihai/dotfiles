@@ -1,2 +1,2 @@
 # Point a machine here with: echo laptop > ~/.config/dotfiles/host
-profile = "laptop"
+profile = "silentmary"

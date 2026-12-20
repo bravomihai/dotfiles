@@ -84,7 +84,8 @@ class TerminalTests(unittest.TestCase):
     def test_profile_space_and_cancel(self):
         self.launch()
         self.until(b"Profile")
-        os.write(self.master, b"\x1bOB\x1bOB\r")
+        profiles = sorted(p.stem for p in (ROOT / "profiles").glob("*.toml"))
+        os.write(self.master, b"\x1bOH" + b"j" * profiles.index("silentmary") + b"\r")
         self.until(b"Modules")
         self.until(b"Space toggle")
         os.write(self.master, b" ")
@@ -92,7 +93,7 @@ class TerminalTests(unittest.TestCase):
         self.assertNotIn(b"Modules", delta)
         os.write(self.master, b"\x1b")
         self.until(b"Profile")
-        self.until(b"(*) laptop")
+        self.until(b"(*) silentmary")
         os.write(self.master, b"\r")
         self.until(b"Modules")
         self.until(b"] System  ")
