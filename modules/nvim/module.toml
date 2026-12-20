@@ -23,3 +23,10 @@ packages = ["arduino-cli", "arduino-language-server", "clang"]
 name = "Wayland clipboard"
 packages = ["wl-clipboard"]
 variants = ["desktop", "laptop", "generic"]
+
+[package_names.fedora]
+imagemagick = "ImageMagick"
+npm = "nodejs-npm"
+
+[package_names.debian]
+typescript = "node-typescript"

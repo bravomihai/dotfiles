@@ -164,7 +164,7 @@ class ModuleTree(Scrollable):
                 if kept:
                     return f"{key}.{opt} off · " + ", ".join(
                         f"{d} via {reasons(self.plan, d) or 'standalone selection'}" for d in kept)
-            deps = spec.get("modules", []) + spec.get("packages", []) + spec.get("aur", [])
+            deps = spec.get("modules", []) + spec.get("packages", [])
             return f"{key}.{opt}  →  " + (", ".join(deps) or spec.get("name", opt))
         why = reasons(self.plan, key)
         if why:

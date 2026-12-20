@@ -1,5 +1,6 @@
 name = "ChatGPT launcher"
 category = "Apps"
+backends = ["pacman"]
 variants = ["desktop", "laptop", "generic"]
 arch = ["x86_64"]
 packages = ["chatgpt-bin", "jq"]

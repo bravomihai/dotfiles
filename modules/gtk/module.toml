@@ -6,3 +6,7 @@ packages = ["gnome-themes-extra", "glib2", "dconf", "dbus", "gsettings-desktop-s
 [gsettings."org.gnome.desktop.interface"]
 color-scheme = "prefer-dark"
 gtk-theme = "Adwaita-dark"
+
+[package_names.debian]
+glib2 = "libglib2.0-bin"
+dconf = "dconf-cli"

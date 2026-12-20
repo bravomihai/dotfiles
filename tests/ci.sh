@@ -19,12 +19,11 @@ useradd -m ci
 cp -r "$src" /home/ci/dotfiles
 chown -R ci: /home/ci/dotfiles
 
-# configs-only until package backends land (DESIGN.md build order, step 3).
 su ci -c 'set -eu
 cd ~/dotfiles
 python3 -m pytest -q tests/
 for profile in profiles/*.toml; do
     profile=${profile##*/}; profile=${profile%.toml}
     echo "== dry run: $profile"
-    ./install.sh --profile "$profile" --dry-run --configs-only </dev/null
+    ./install.sh --profile "$profile" --dry-run </dev/null
 done'

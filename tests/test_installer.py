@@ -277,7 +277,7 @@ class InstallerTests(unittest.TestCase):
         plan = resolve(catalog(), ["nvim"], "generic")
         self.assertIn("pyright", plan.packages)
         self.assertNotIn("waybar", plan.packages)
-        self.assertFalse(plan.system or plan.services or plan.aur)
+        self.assertFalse(plan.system or plan.services or plan.extra)
 
     def test_menu_default_profile(self):
         self.cli("--configs-only", answers="3\n\n\n\n\ny\n")

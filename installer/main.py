@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootstrap
+import catalog as catalog_module
 import menu
 import preferences
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
@@ -80,6 +81,8 @@ def main():
         parser.error("--remove needs explicit module names")
     if args.profile and args.variant:
         parser.error("choose --profile or --variant")
+    backend = bootstrap.detect()
+    catalog_module.BACKEND = backend.name if backend else "none"
     home = Path.home().resolve()
     state = home / ".local/state/dotfiles/selection.json"
     previous = json.loads(state.read_text()) if state.is_file() else {}
@@ -87,10 +90,19 @@ def main():
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
     nav = menu.Navigation()
-    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav))
+    return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend))
 
 
-def configure(args, items, profiles, parser, home, state, previous, nav):
+def usable(items, key, variant):
+    """Whether a module and everything it needs exist for this variant, CPU and backend."""
+    try:
+        resolve(items, [key], variant, graph_only=True)
+    except ValueError:
+        return False
+    return True
+
+
+def configure(args, items, profiles, parser, home, state, previous, nav, backend=None):
     profile = args.profile
     scope = set(args.modules) if args.sync and args.modules else None
     replay = args.sync or (args.check and not profile and not args.modules)
@@ -117,6 +129,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     nav.saved = {**saved.get("options", {}), **saved.get("preferences", {})}
     nav.preferences = {}
     initial = preset.get("modules", [])
+    # A profile is a wish list: drop what this machine can't run instead of failing.
+    dropped = [m for m in initial if not usable(items, m, variant)]
+    initial = [m for m in initial if m not in dropped]
     if profile and interactive and saved.get("profile", profile) == profile:
         initial = saved.get("roots", initial)
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
@@ -158,11 +173,16 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
             remember(home, roots, plan, previous, profile, preferences)
 
     summary = [f"Variant: {variant}"]
+    if backend is None and not args.configs_only:
+        summary.append("No supported package manager found. User settings only.")
+        args.configs_only = True
 
     def report(*parts):
         summary.append(" ".join(str(part) for part in parts if part))
 
 
+    if dropped and not replay:
+        report("Not available here:", ", ".join(dropped))
     if args.sync:
         report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings")
     for key, selected in plan.modules.items():
@@ -197,22 +217,15 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     request = bootstrap.Packages(set(), set(), False, False)
     system, services = {}, set()
     if not args.configs_only:
-        installed = set(output("pacman", "-Qq"))
-        request = bootstrap.packages(plan, installed)
+        request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
         system = system_changes(plan)
         services = inactive(plan.services)
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
         report("User settings only. Skipping package and system checks.")
-    if request.official:
-        report("Missing packages (pacman -Syu, full upgrade):", *sorted(request.official))
-    if request.setup_chatgpt:
-        report("OpenAI repository + chatgpt-bin (sudo, full upgrade):", bootstrap.OPENAI)
-    if request.build_yay:
-        report("Build yay-bin as regular user from", bootstrap.YAY)
-    if request.aur:
-        report("Missing AUR:", *sorted(request.aur))
+    for line in bootstrap.describe(request, backend):
+        report(*line)
     for (schema, key), value in desktop.items():
         report("User setting:", schema, key, "→", value)
     report(f"Home changes: {len(todo)}")
@@ -222,7 +235,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
     report("Enable/start:", *sorted(services))
     if "openrgb" in plan.modules and not args.configs_only:
         report("OpenRGB: boot activation and private RGB data remain manual. See README.")
-    packages_pending = request.official or request.aur or request.setup_chatgpt
+    packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop)
     print(*summary, sep="\n")
     if not pending:
@@ -241,7 +254,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav):
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
     if packages_pending:
-        bootstrap.install(request)
+        bootstrap.install(request, backend)
     preferences.apply(desktop)
     deploy_home(plan, home)
     deploy_system(system, services)

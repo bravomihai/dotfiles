@@ -8,17 +8,41 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
-LISTS = {"packages", "aur", "dependencies", "services", "variants", "arch"}
+LISTS = {"packages", "dependencies", "services", "variants", "arch", "backends"}
+PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
 # CPU architecture as uname -m reports it, e.g. x86_64 or aarch64.
 MACHINE = platform.machine()
+# Detected package backend name, "none" for configs-only, None to skip the check.
+BACKEND = None
 
 
 def available(spec, variant, machine=None):
-    """A module or option without variants/arch lists is available everywhere."""
+    """A module or option without variants/arch/backends lists is available everywhere."""
+    machine = machine or MACHINE
     return (variant in spec.get("variants", [variant])
-            and (machine or MACHINE) in spec.get("arch", [machine or MACHINE]))
+            and machine in spec.get("arch", [machine])
+            and (BACKEND is None or BACKEND in spec.get("backends", [BACKEND])))
+
+
+def package_tables(path, data):
+    """[package_names.<distro or backend>] maps and [extra.<backend>] sources."""
+    names = data.get("package_names", {})
+    extra = data.get("extra", {})
+    if not isinstance(names, dict) or not isinstance(extra, dict):
+        raise ValueError(f"{path}: expected package_names/extra tables")
+    for key, table in names.items():
+        if (not re.fullmatch(NAME, key) or not isinstance(table, dict) or not all(
+                re.fullmatch(PACKAGE, k) and (v is False or isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_+@.:-]*", v))
+                for k, v in table.items())):
+            raise ValueError(f"{path}: invalid package_names.{key}")
+    for backend, sources in extra.items():
+        if not re.fullmatch(NAME, backend) or not isinstance(sources, dict) or not all(
+                re.fullmatch(NAME, src) and isinstance(v, list) and all(
+                    isinstance(x, str) and re.fullmatch(PACKAGE, x) for x in v)
+                for src, v in sources.items()):
+            raise ValueError(f"{path}: invalid extra.{backend}")
 
 
 def read(path, allowed):
@@ -28,7 +52,7 @@ def read(path, allowed):
         if key not in allowed:
             raise ValueError(f"{path}: unknown key {key}")
         if key in LISTS | {"modules"}:
-            pattern = r"[a-z0-9][a-zA-Z0-9_+@.:-]*" if key in {"packages","aur","services"} else NAME
+            pattern = PACKAGE if key in {"packages", "services"} else NAME
             if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
                 raise ValueError(f"{path}: invalid {key}")
     return data
@@ -38,7 +62,9 @@ def catalog(root=ROOT):
     result = {}
     for path in sorted(root.glob("modules/*/module.toml")):
         key = path.parent.name
-        item = read(path, LISTS | {"name", "category", "options", "settings", "layout", "gsettings"})
+        item = read(path, LISTS | {"name", "category", "options", "settings", "layout", "gsettings",
+                                   "package_names", "extra"})
+        package_tables(path, item)
         if not re.fullmatch(NAME, key) or not isinstance(item.get("name"), str):
             raise ValueError(f"Invalid module {path}")
         settings = item.get("gsettings", {})
@@ -59,7 +85,7 @@ def catalog(root=ROOT):
                     or opt.startswith(".") or not isinstance(spec, dict)):
                 raise ValueError(f"{path}: invalid option or missing parent {opt}")
             seen.add(opt)
-            allowed = {"name", "packages", "aur", "modules", "default", "variants", "arch"}
+            allowed = {"name", "packages", "modules", "default", "variants", "arch", "backends"}
             if "layout" in item:
                 allowed.update({"config", "disabled_config"})
                 if not parent:
@@ -70,9 +96,9 @@ def catalog(root=ROOT):
                     raise ValueError(f"{path}: invalid widget configuration {opt}")
             if set(spec) - allowed or not isinstance(spec.get("default", True), bool):
                 raise ValueError(f"{path}: invalid option {opt}")
-            for k in ("packages","aur","modules","variants","arch"):
+            for k in ("packages","modules","variants","arch","backends"):
                 if not isinstance(spec.get(k, []), list) or not all(
-                    isinstance(x, str) and re.fullmatch(r"[a-z0-9][a-zA-Z0-9_+@.:-]*", x)
+                    isinstance(x, str) and re.fullmatch(PACKAGE, x)
                     for x in spec.get(k, [])
                 ):
                     raise ValueError(f"{path}: invalid {opt}.{k}")
@@ -117,7 +143,10 @@ class Plan:
     # Record every incoming edge, including repeated uses of shared modules.
     required_by: dict = field(default_factory=dict)
     packages: set = field(default_factory=set)
-    aur: set = field(default_factory=set)
+    # (backend, source) -> names, from [extra.<backend>] tables
+    extra: dict = field(default_factory=dict)
+    # distro ID or backend -> {common name: distro name, or False for "not packaged"}
+    package_names: dict = field(default_factory=dict)
     services: set = field(default_factory=set)
     links: dict = field(default_factory=dict)
     gsettings: dict = field(default_factory=dict)
@@ -144,7 +173,11 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
 
     def collect(spec):
         plan.packages.update(spec.get("packages", []))
-        plan.aur.update(spec.get("aur", []))
+        for backend, sources in spec.get("extra", {}).items():
+            for source, names in sources.items():
+                plan.extra.setdefault((backend, source), set()).update(names)
+        for key, table in spec.get("package_names", {}).items():
+            plan.package_names.setdefault(key, {}).update(table)
         plan.services.update(spec.get("services", []))
 
     def require(parent, child, option=None):
@@ -186,7 +219,8 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 require(key, dep, opt)
         collect(item)
         if (extra / "variant.toml").exists():
-            override = read(extra / "variant.toml", LISTS - {"variants", "arch"})
+            override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
+            package_tables(extra / "variant.toml", override)
             collect(override)
             for dep in override.get("dependencies", []):
                 require(key, dep)
