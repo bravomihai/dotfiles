@@ -87,6 +87,20 @@ class PackagesTests(unittest.TestCase):
         run.assert_called_once_with("sudo", "pacman", "-Syu", "--needed", "--noconfirm", "git")
 
 
+class OrphanedServiceTests(unittest.TestCase):
+    def test_units_of_unavailable_packages_are_dropped(self):
+        import main
+        items = catalog()
+        plan = resolve(items, ["tailscale", "docker"], "server")
+        apt = bootstrap.detect({"ID": "debian"})
+        dropped = main.orphaned_services(items, plan, apt, {"tailscale (not in apt index)"})
+        self.assertEqual(dropped, {"tailscale": {"tailscaled.service"}})
+        self.assertEqual(plan.services, {"docker.service"})
+        plan = resolve(items, ["docker"], "server")
+        self.assertEqual(main.orphaned_services(items, plan, apt, {"docker.io (not in apt index)"}),
+                         {"docker": {"docker.service"}})
+
+
 class GatingTests(unittest.TestCase):
     def tearDown(self):
         cat.BACKEND = None

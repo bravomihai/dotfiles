@@ -168,6 +168,24 @@ def restore_command(args, parser):
     return 1 if conflicts else None
 
 
+def orphaned_services(items, plan, backend, skipped):
+    """Drop the units of modules whose packages this distro can't provide; they would never exist."""
+    missing = {line.split(" ", 1)[0] for line in skipped}
+    dropped = {}
+    for key in plan.modules:
+        item = items[key]
+        names = set(item.get("packages", []))
+        names |= {backend.name_for(p, plan.package_names) for p in names} - {None}
+        if names & missing:
+            units = (set(item.get("services", [])) | set(item.get("user_services", []))) & (
+                plan.services | plan.user_services)
+            if units:
+                plan.services -= units
+                plan.user_services -= units
+                dropped[key] = units
+    return dropped
+
+
 def usable(items, key, variant):
     """Whether a module and everything it needs exist for this variant, CPU and backend."""
     try:
@@ -309,6 +327,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     system, services, groups, blocked, user_units = {}, set(), set(), {}, set()
     if not args.configs_only:
         request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
+        for key, units in orphaned_services(items, plan, backend, request.skipped).items():
+            report(f"Skipped services ({key} isn't installable here):", *sorted(units))
         system = system_changes(plan)
         services = inactive(plan.services)
         user_units = inactive(plan.user_services, user=True)
