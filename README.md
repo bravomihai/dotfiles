@@ -85,6 +85,8 @@ Every run that applies something writes everything to `~/.local/state/dotfiles/l
 less ~/.local/state/dotfiles/logs/latest.log
 ```
 
+When the plan lists `Groups`, log out and back in after the run: group membership only applies to new logins, so until then `docker ps` says permission denied.
+
 If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus. `--dry-run` and `--check` still print the full plan, since nothing runs.
 
 On a bare text console (a tty before any desktop, or a serial line), the kernel prints its own messages straight onto the screen, past any redirect: Docker loading its network modules, journald restarting. For the length of the steps the installer turns the console's kernel log level down to emergencies only (`dmesg -n 1`) and puts the old level back afterwards, even after a failure or Ctrl+C. The messages still land in `journalctl -k`. In a terminal emulator or over SSH the level is left alone.

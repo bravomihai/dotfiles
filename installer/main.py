@@ -539,8 +539,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
               "then run ./install.sh --check")
     save_selection()
     print(f"Done. Full log: {reporter.log_path}")
-    if groups:
-        print("Log out and back in to use the new groups:", ", ".join(sorted(groups)))
     print("Not included, set up by hand (README): SSH keys-only login, ntfy push poke")
 
 
