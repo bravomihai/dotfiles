@@ -7,7 +7,7 @@ import tty
 
 from catalog import reasons
 from module_tree import ModuleTree, Scrollable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import theme
 
@@ -34,6 +34,8 @@ class Navigation:
         self.path = []
         self.scope = None
         self.index = 0
+        # module -> home file it needs first; "select all" leaves these out.
+        self.blocked = {}
 
     def run(self, action):
         while True:
@@ -47,7 +49,7 @@ class Navigation:
     def modules(self, items, variant, available, defaults):
         page = (self.scope, "modules", tuple(available))
         if page not in self.states:
-            self.states[page] = ModuleTree(items, variant, available, defaults, self.saved)
+            self.states[page] = ModuleTree(items, variant, available, defaults, self.saved, self.blocked)
         state = self.states[page]
         roots = _display(f"Modules · {variant}", None, state, bool(self.index))
         self.path = self.path[:self.index] + [page]
@@ -72,7 +74,8 @@ class Navigation:
         else:
             self.path = self.path[:self.index]
             if page not in self.states:
-                state = Selection(list(labels), set(defaults), single)
+                state = Selection(list(labels), set(defaults), single,
+                                  skip=set(self.blocked) if modules else set())
                 if single and defaults:
                     state.cursor = state.keys.index(next(iter(defaults)))
                 self.states[page] = state
@@ -106,6 +109,8 @@ class Selection(Scrollable):
     single: bool = False
     cursor: int = 0
     top: int = 0
+    # Left out by "a" (modules blocked on a missing home file); still toggled one by one.
+    skip: set[str] = field(default_factory=set)
 
     def handle(self, key, rows):
         if key == 27:
@@ -121,7 +126,7 @@ class Selection(Scrollable):
             if key == ord(" "):
                 self.chosen.symmetric_difference_update([self.keys[self.cursor]])
             elif key == ord("a"):
-                self.chosen = set(self.keys)
+                self.chosen = set(self.keys) - self.skip
             elif key == ord("n"):
                 self.chosen.clear()
 
@@ -275,7 +280,7 @@ def _line_select(title, labels, state, graph):
         if not single and answer in ("a", "n"):
             chosen.clear()
             if answer == "a":
-                chosen.update(set(keys) - automatic)
+                chosen.update(set(keys) - automatic - state.skip)
             continue
         parts = answer.replace(",", " ").split()
         if not parts or not all(p.isdecimal() and 1 <= int(p) <= len(keys) for p in parts):

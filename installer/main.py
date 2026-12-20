@@ -324,8 +324,11 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     chooser = None
     if interactive:
         # Only modules that fully resolve here (dependencies included), so "select all" can't fail.
-        labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
-                  if usable(items, k, variant)}
+        nav.blocked = {k: rel for k, v in items.items() for rel in v.get("requires", [])
+                       if unmet({rel: k}, home)}
+        labels = {k: f"{v.get('category', 'Other')} / {v['name']}"
+                     + (f"  (needs ~/{nav.blocked[k]} first)" if k in nav.blocked else "")
+                  for k, v in items.items() if usable(items, k, variant)}
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():
