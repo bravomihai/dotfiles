@@ -145,7 +145,9 @@ class TerminalTests(unittest.TestCase):
 
     def test_quiet_plan_and_progress(self):
         self.launch("bash", preview=False)
-        output = self.until(b"Done. Full log: ")
+        output = self.until(b"ntfy push poke")
+        self.assertIn(b"Done. Full log: ", output)
+        self.assertIn(b"Not included, set up by hand (README)", output)
         self.assertIn(b"Home: ", output)
         self.assertNotIn(b"Home changes", output)
         self.assertIn("✓ Home files".encode(), output)

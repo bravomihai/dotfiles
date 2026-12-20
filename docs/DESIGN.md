@@ -116,7 +116,7 @@ fd = "fd-find"
 | Module | Status | Notes |
 | --- | --- | --- |
 | `bash`, `git`, `nvim`, `tmux`, CLI tools | reuse | `nvim` options like `clipboard` (wl-clipboard) need `variants` excluding `server` |
-| `ssh-hardening` | new | drop-in `/etc/ssh/sshd_config.d/10-dotfiles.conf`: no password auth, no root login |
+| `ssh-hardening` | new, later removed | drop-in `/etc/ssh/sshd_config.d/10-dotfiles.conf`: no password auth, no root login. Now a README step, see below |
 | `firewall` | new | `nftables` ruleset, or `ufw` on Debian-likes; allow SSH + tailscale interface |
 | `auto-updates` | new | `unattended-upgrades` (apt) / `dnf-automatic` (dnf); rolling distros (pacman): none, report pending updates only |
 | `tailscale` | new | install + enable `tailscaled`; `tailscale up` stays manual (needs auth) |
@@ -375,7 +375,7 @@ The Pi is blocked on steps 2 and 3.
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
-| SSH lockout | `requires = [".ssh/authorized_keys"]`: the module isn't offered (menu or profile) until the file exists, and the full plan/log lists it as blocked; typing the module name still stops the run | hard stop beats a warning, and a menu entry you can't use is noise |
+| SSH lockout, ntfy secret | ssh-hardening and autosync-poke left the installer; the README has the by-hand steps and every run ends with a one-line reminder | both need something only the user has (a public key that works, a topic shared with the push side). A module that waits on that is either blocked noise or a lockout risk |
 | Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
 | `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |

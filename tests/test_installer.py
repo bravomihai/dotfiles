@@ -465,26 +465,3 @@ class AppRemovalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a package name"):
             main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})
 
-
-class WaitingModuleTests(unittest.TestCase):
-    setUp = InstallerTests.setUp
-    cli = InstallerTests.cli
-
-    def test_modules_waiting_for_a_file_are_hidden_and_logged(self):
-        out = self.cli("--profile", "server", "--configs-only", "--dry-run")
-        self.assertNotIn("[x] ssh-hardening", out)
-        self.assertNotIn("[x] autosync-poke", out)
-        self.assertIn("Blocked: ssh-hardening (create ~/.ssh/authorized_keys first", out)
-        self.assertIn("Blocked: autosync-poke (create ~/.config/dotfiles/ntfy first", out)
-        (self.home/".ssh").mkdir()
-        (self.home/".ssh/authorized_keys").write_text("ssh-ed25519 AAAA test\n")
-        out = self.cli("--profile", "server", "--configs-only", "--dry-run")
-        self.assertIn("[x] ssh-hardening", out)
-        self.assertNotIn("Blocked: ssh-hardening", out)
-
-    def test_menu_hides_them(self):
-        out = self.cli("--profile", "server", "--configs-only", answers="q\n", status=1)
-        self.assertIn("Bash", out)
-        self.assertNotIn("SSH: keys only", out)
-        self.assertNotIn("ntfy poke", out)
-

@@ -144,6 +144,40 @@ aur:brave-bin      # AUR, only used where pacman is the package manager
 
 Plain names go through the same backend as module packages (skipped and reported if your distro doesn't have them). The list shows up in the plan as "Extra packages" and installs with everything else.
 
+## By hand after installing
+
+Two things need something only you have, so the installer leaves them out and says so in one line at the end of a run.
+
+**SSH: keys only, no root login.** Put your public key in place first (`ssh-copy-id` from another machine, or `ssh-add -L >> ~/.ssh/authorized_keys` here) and check a key login works. Then:
+
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/10-dotfiles.conf
+sudo sshd -t && { sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd; }
+```
+
+Keep the current session open until a new key login works.
+
+**Auto-sync on push (ntfy poke).** Pick a hard-to-guess topic URL, e.g. `https://ntfy.sh/dotfiles-$(openssl rand -hex 12)`, put it in `~/.config/dotfiles/ntfy` and the same URL in the repo's `NTFY_URL` Actions secret. Then add a user service that listens for it:
+
+```ini
+# ~/.config/systemd/user/dotfiles-poke.service
+[Unit]
+Description=dotfiles: sync when GitHub pokes
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env python3 -IB %h/dotfiles/installer/autosync.py --listen
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now dotfiles-poke.service
+```
+
 ## Which profile a machine gets
 
 Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. Point a machine at a shipped host file without putting its real hostname in the repo:
@@ -183,8 +217,8 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 - Keep at least a terminal or launcher enabled on a fresh Hyprland session. Super+Q opens Kitty. Super+R and Super+Space open Rofi. The desktop GPU widget needs an existing NVIDIA driver. Laptop brightness control depends on hardware support. Configure network and power services for the host.
 - The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda, which keeps one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
 - OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The hooks need the host's private files in `/etc/openrgb/` (Configuration.json, OpenRGB.json and profiles/industrial-minimalist.json); keep them in a separate private backup.
-- Server profile: Docker (service enabled, you join the `docker` group, log out and back in), SSH keys-only (not offered until `~/.ssh/authorized_keys` is non-empty; the log names it as blocked), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
-- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It never runs sudo; pending package or system work shows up in a notification. For instant updates on a server, put an ntfy topic URL in `~/.config/dotfiles/ntfy` and the same URL in the repo's `NTFY_URL` Actions secret.
+- Server profile: Docker (service enabled, you join the `docker` group, log out and back in), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
+- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It never runs sudo; pending package or system work shows up in a notification. For instant updates on a server, see the ntfy poke under [By hand after installing](#by-hand-after-installing).
 - AUR, package and service changes are shown before confirmation. No packages are automatically uninstalled.
 
 ## Add a module
@@ -203,7 +237,7 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `requires` (home files that must exist first), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 

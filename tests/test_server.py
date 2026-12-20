@@ -28,22 +28,11 @@ class ServerPlanTests(unittest.TestCase):
         plan = resolve(catalog(), modules, "server")
         self.assertFalse(plan.links.keys() & {Path(".config/hypr/hyprland.lua")})
         targets = {str(p) for p in plan.system}
-        for path in ("etc/ssh/sshd_config.d/10-dotfiles.conf", "etc/dotfiles/nftables.conf",
+        for path in ("etc/dotfiles/nftables.conf",
                      "etc/systemd/journald.conf.d/10-dotfiles.conf"):
             self.assertIn(path, targets)
-        self.assertEqual(plan.requires, {".ssh/authorized_keys": "ssh-hardening",
-                                         ".config/dotfiles/ntfy": "autosync-poke"})
-
-    def test_ssh_lockout_guard(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            need = {".ssh/authorized_keys": "ssh-hardening"}
-            self.assertEqual(apply.unmet(need, home), need)
-            (home / ".ssh").mkdir()
-            (home / ".ssh/authorized_keys").write_text("")
-            self.assertEqual(apply.unmet(need, home), need)
-            (home / ".ssh/authorized_keys").write_text("ssh-ed25519 AAAA test\n")
-            self.assertEqual(apply.unmet(need, home), {})
+        # Both need something only the user has (a public key, the ntfy topic): README covers them.
+        self.assertFalse({"ssh-hardening", "autosync-poke"} & set(modules))
 
 
 class CapabilityTests(unittest.TestCase):
@@ -88,18 +77,6 @@ class SyntaxTests(unittest.TestCase):
             self.skipTest("user namespaces unavailable")
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
-    def test_sshd_drop_in_parses(self):
-        sshd = shutil.which("sshd") or "/usr/sbin/sshd"
-        if not os.access(sshd, os.X_OK) or not shutil.which("ssh-keygen"):
-            self.skipTest("sshd missing")
-        with tempfile.TemporaryDirectory() as tmp:
-            key = Path(tmp) / "key"
-            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-            config = Path(tmp) / "sshd_config"
-            dropin = ROOT / "modules/ssh-hardening/system/etc/ssh/sshd_config.d/10-dotfiles.conf"
-            config.write_text(f"HostKey {key}\nInclude {dropin}\n")
-            proc = subprocess.run([sshd, "-t", "-f", config], capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

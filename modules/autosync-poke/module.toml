@@ -1,7 +1,0 @@
-name = "Auto-sync on push (ntfy poke)"
-category = "System"
-packages = []
-dependencies = ["autosync"]
-user_services = ["dotfiles-poke.service"]
-# The topic URL is a secret: put it in ~/.config/dotfiles/ntfy by hand.
-requires = [".config/dotfiles/ntfy"]

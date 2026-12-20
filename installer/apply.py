@@ -224,12 +224,6 @@ def join_groups(groups, user=None):
         run("sudo", "usermod", "-aG", name, user)
 
 
-def unmet(requires, home):
-    """Home files a module needs before its system files are safe to apply."""
-    return {rel: module for rel, module in requires.items()
-            if not (home / rel).is_file() or not (home / rel).stat().st_size}
-
-
 def reload_running(units):
     """Apply new /etc config to units that are already running; leave stopped ones alone."""
     for unit in sorted(units):

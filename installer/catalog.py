@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
-LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload", "requires",
+LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload",
          "user_services", "local_files"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
@@ -64,7 +64,7 @@ def read(path, allowed):
         if key in LISTS | {"modules"}:
             home_path = r"(?!.*\.\.)[.a-zA-Z0-9_][.a-zA-Z0-9_/-]*"
             pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE, "user_services": PACKAGE,
-                       "requires": home_path, "local_files": home_path}.get(key, NAME)
+                       "local_files": home_path}.get(key, NAME)
             if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
                 raise ValueError(f"{path}: invalid {key}")
     return data
@@ -170,7 +170,6 @@ class Plan:
     # Groups the user joins, units reloaded after /etc changes, home files that must exist first.
     groups: set = field(default_factory=set)
     reload: set = field(default_factory=set)
-    requires: dict = field(default_factory=dict)
     user_services: set = field(default_factory=set)
     # Optional hand-written files (secrets, identity) that --check mentions when missing.
     local_files: dict = field(default_factory=dict)
@@ -255,8 +254,6 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
         collect(item, key)
-        for rel in item.get("requires", []):
-            plan.requires.setdefault(rel, key)
         for rel in item.get("local_files", []):
             plan.local_files.setdefault(rel, key)
         if (extra / "variant.toml").exists():

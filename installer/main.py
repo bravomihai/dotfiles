@@ -24,7 +24,7 @@ import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
 from apply import (changes, deploy_home, kernel_replaced, deploy_system, detach, enable_user, guard, inactive, join_groups,
-                   missing_groups, reload_running, state_dir, unmet,
+                   missing_groups, reload_running, state_dir,
                    link_matches, output, present, system_changes)
 
 
@@ -318,11 +318,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if profile and interactive and saved.get("profile", profile) == profile:
         initial = saved.get("roots", initial)
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
-    # Modules that need a hand-made home file first (an SSH key, the ntfy topic) stay out of the menu
-    # and the profile until it exists; the full plan in the log says so. Typed names still report it.
-    waiting = {k: rel for k, v in items.items() for rel in v.get("requires", [])
-               if k not in args.modules and unmet({rel: k}, home)}
-    roots = [r for r in roots if r not in waiting]
     # Saved picks this machine can no longer install drop out with a note; typed module names still fail loudly.
     gone = [r for r in roots if r not in args.modules and not usable(items, r, variant)]
     dropped += [r for r in gone if r not in dropped]
@@ -331,7 +326,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if interactive:
         # Only modules that fully resolve here (dependencies included), so "select all" can't fail.
         labels = {k: f"{v.get('category', 'Other')} / {v['name']}" for k,v in items.items()
-                  if k not in waiting and usable(items, k, variant)}
+                  if usable(items, k, variant)}
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():
@@ -390,10 +385,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Not available here:", ", ".join(dropped), keep=True)
     elif gone:
         report("Not available here, left out:", ", ".join(gone), keep=True)
-    # Kept out of the menu and the short plan; the full plan (and so the log) names them.
-    for key in waiting:
-        if key in initial or (interactive and profile and usable(items, key, variant)):
-            report(f"Blocked: {key} (create ~/{waiting[key]} first, then run the installer again)")
     if args.sync:
         report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings", keep=True)
     chosen = [k for k in plan.modules if k in roots and (not scope or k in scope)]
@@ -430,7 +421,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     conflicts = [r for r in todo if present(home/r)]
     desktop = preferences.changes(plan.gsettings)
     request = bootstrap.Packages(set(), set(), False)
-    system, services, groups, blocked, user_units = {}, set(), set(), {}, set()
+    system, services, groups, user_units = {}, set(), set(), set()
     if not args.configs_only:
         extras_file, extras, extras_sources = extra_packages(home)
         if extras or extras_sources:
@@ -451,7 +442,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         services = inactive(plan.services)
         user_units = inactive(plan.user_services, user=True)
         groups = missing_groups(plan.groups)
-        blocked = unmet(plan.requires, home)
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
@@ -481,8 +471,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Join groups (log out and back in after):", *sorted(groups), keep=True)
     if system and plan.reload:
         report("Reload if running:", *sorted(plan.reload))
-    for rel, module in sorted(blocked.items()):
-        report(f"Blocked: {module} needs a non-empty ~/{rel} first", keep=True)
     rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in system)
     if feeds_image and not args.configs_only:
         driver, vendor = initramfs.smbus_driver()
@@ -519,8 +507,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         return
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
-    if blocked:
-        raise ValueError("Unmet requirements. Nothing was changed.")
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
@@ -546,6 +532,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
               "then run ./install.sh --check")
     save_selection()
     print(f"Done. Full log: {reporter.log_path}")
+    print("Not included, set up by hand (README): SSH keys-only login, ntfy push poke")
 
 
 def apply_steps(plan, home, request, backend, desktop, system, services, image_tool,
