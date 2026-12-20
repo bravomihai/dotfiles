@@ -374,3 +374,62 @@ class RestoreTests(unittest.TestCase):
 
     def test_restore_rejects_module_args(self):
         self.cli("--restore", "--profile", "desktop", status=2)
+
+
+class DiffTests(unittest.TestCase):
+    setUp = InstallerTests.setUp
+    cli = InstallerTests.cli
+
+    def plan(self, *modules):
+        return resolve(catalog(), list(modules), "generic")
+
+    def test_noninteractive_diff_prints_and_exits_1(self):
+        self.cli("kitty", "--configs-only")
+        conf = self.home/".config/kitty/kitty.conf"
+        conf.unlink()
+        conf.write_text("font_size 99\n")
+        out = self.cli("--diff", "--configs-only", status=1)
+        self.assertIn(".config/kitty/kitty.conf (replaced)", out)
+        self.assertIn("+font_size 99", out)
+        self.assertEqual(conf.read_text(), "font_size 99\n")
+        conf.unlink()
+        self.cli("--sync", "kitty")
+        self.assertIn("Already up to date", self.cli("--diff", "--configs-only"))
+
+    def test_keep_repo_relinks_with_backup(self):
+        import diff
+        plan = self.plan("kitty")
+        deploy_home(plan, self.home)
+        conf = self.home/".config/kitty/kitty.conf"
+        conf.unlink()
+        conf.write_text("local\n")
+        self.assertEqual(diff.run(plan, self.home, {}, ask=lambda *_: "r", out=lambda *_: None), 0)
+        self.assertTrue(conf.is_symlink())
+        self.assertEqual([p.read_text() for p in self.home.glob(".local/state/dotfiles/backups/*/files/.config/kitty/kitty.conf")],
+                         ["local\n"])
+
+    def test_keep_local_copies_into_module(self):
+        import diff
+        # Work on a copy of the module so the test never edits the checkout.
+        repo = self.home/"repo"
+        shutil.copytree(ROOT/"modules/kitty", repo/"modules/kitty")
+        plan = resolve(catalog(), ["kitty"], "generic", root=repo)
+        deploy_home(plan, self.home)
+        conf = self.home/".config/kitty/kitty.conf"
+        source = repo/"modules/kitty/home/.config/kitty/kitty.conf"
+        conf.unlink()
+        conf.write_text("local wins\n")
+        diff.run(plan, self.home, {}, ask=lambda *_: "l", out=lambda *_: None)
+        self.assertEqual(source.read_text(), "local wins\n")
+        self.assertTrue(conf.is_symlink())
+
+    def test_generated_cannot_keep_local_and_skip_counts(self):
+        import diff
+        plan = self.plan("nvim")
+        deploy_home(plan, self.home)
+        options = self.home/".config/nvim/dotfiles_options.lua"
+        options.write_text("custom")
+        items = diff.collect(plan, self.home, {})
+        self.assertEqual([(i.kind, i.choices) for i in items], [("generated", "rs")])
+        self.assertEqual(diff.run(plan, self.home, {}, ask=lambda *_: "l", out=lambda *_: None), 1)
+        self.assertEqual(options.read_text(), "custom")

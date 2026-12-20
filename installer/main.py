@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootstrap
+import diff as drift
 import hosts
 import catalog as catalog_module
 import menu
@@ -70,6 +71,7 @@ def main():
                       help="undo the home changes of an earlier run (default: the latest)")
     mode.add_argument("--sync", action="store_true", help="refresh user files and preferences for saved modules")
     mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
+    mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
     args = parser.parse_intermixed_args()
     if args.sync:
@@ -78,6 +80,8 @@ def main():
         args.configs_only = True
     if args.restore:
         return restore_command(args, parser)
+    # --diff inspects exactly like --check, then shows and resolves the details.
+    args.check = args.check or args.diff
     if args.list and (args.sync or args.check or args.remove):
         parser.error("--list combines only with --restore")
     if args.list:
@@ -305,6 +309,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         save_selection()
         print("Already up to date.")
         return
+    if args.diff:
+        ask = drift.prompt if sys.stdin.isatty() and sys.stdout.isatty() else None
+        return drift.run(plan, home, system, ask) or (1 if packages_pending or services or groups else 0)
     if args.check:
         return 1
     if args.dry_run:
