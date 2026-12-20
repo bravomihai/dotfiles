@@ -70,10 +70,10 @@ Package names live in the module menu, not in the plan. Open a module with → a
 ```text
 ▾ [-] Development  2/6
 ├─ ▾ [x] Neovim
-│  ├─   neovim  · new
-│  ├─   git (3)  · installed
-│  ├─   mermaid-cli  · not packaged here
-│  ├─   [x] Python LSP
+│  ├─ neovim  · new
+│  ├─ git (3)  · installed
+│  ├─ mermaid-cli  · not packaged here
+│  ├─ [x] Python LSP
 ```
 
 The plan then only counts them, and the log lists every name:

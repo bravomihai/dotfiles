@@ -163,10 +163,11 @@ class ModuleTree(Scrollable):
         if row.package:
             name, status, users = row.package
             count = f" ({len(users)})" if users else ""
-            return f"{row.prefix}  {name}{count}  · {status}", "muted"
+            return f"{row.prefix}{name}{count}  · {status}", "muted"
         key, opt = row.module, row.option
         item = self.items[key]
-        arrow = progress.GLYPHS["open" if row.path in self.open else "closed"] if row.children else " "
+        # Only rows that open get an arrow column; the rest start right after the tree lines.
+        arrow = progress.GLYPHS["open" if row.path in self.open else "closed"] + " " if row.children else ""
         role = "normal"
         if opt is None:
             why = reasons(self.plan, key)
@@ -198,7 +199,7 @@ class ModuleTree(Scrollable):
                         and self.items[d]["name"].casefold() != name.casefold()]
                 if kept:
                     name += "  · still included: " + ", ".join(kept)
-        return f"{row.prefix}{arrow} {mark} {name}", role
+        return f"{row.prefix}{arrow}{mark} {name}", role
 
     def automatic(self, row):
         return row.section is None and row.package is None and row.option is None and row.module in self.plan.modules and row.module not in self.chosen

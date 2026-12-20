@@ -199,7 +199,8 @@ def _screen(screen, title, labels, state, can_back):
                 else:
                     text = ("(*) " if focused else "( ) ") + labels[state.keys[i]]
                     role = "normal"
-                line(y, f" {'>' if focused else ' '} {text}", "focus" if focused else role)
+                # The highlight bar marks the cursor; no extra column for it.
+                line(y, f" {text}", "focus" if focused else role)
 
             back = "Esc back   " if can_back else ""
             if modules:
