@@ -233,6 +233,7 @@ Tests use temporary home directories, real Stow and, if installed, Hyprland's co
 ```bash
 docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
 docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
+tests/boot-openrgb.sh /path/to/vmlinuz-linux /path/to/test.img              # boot the matching Arch test pair in KVM
 tests/vm.sh debian                                                          # real server install in a KVM guest
 ```
 
