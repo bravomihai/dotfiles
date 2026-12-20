@@ -28,12 +28,16 @@ def link_matches(dest, src):
     return dest.is_symlink() and (dest.parent / os.readlink(dest)).resolve() == src.resolve()
 
 
-def guard(home, rel):
-    target = home / rel
+def guard_parents(home, rel):
     for parent in rel.parents:
         directory = home / parent
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
             raise ValueError(f"Refusing indirect destination: {directory}")
+
+
+def guard(home, rel):
+    guard_parents(home, rel)
+    target = home / rel
     if not target.is_symlink() and target.exists() and not target.is_file():
         raise ValueError(f"Not a regular file: {target}")
     return target
@@ -170,7 +174,7 @@ def root_exists(dest):
     except PermissionError:
         if os.environ.get("DOTFILES_NO_SUDO") == "1":
             return True
-    probe = subprocess.run(["sudo", "-n", "sh", "-c", 'if [ -e "$1" ]; then echo yes; else echo no; fi', "sh", str(dest)],
+    probe = subprocess.run(["sudo", "-n", "sh", "-c", 'if [ -e "$1" ] || [ -L "$1" ]; then echo yes; else echo no; fi', "sh", str(dest)],
                            capture_output=True, text=True)
     return probe.stdout.strip() != "no"
 
@@ -180,7 +184,10 @@ def missing_seeds(plan):
     so ask sudo when we can't look ourselves; without a cached sudo, assume they exist."""
     result = {}
     for rel, src in plan.seed.items():
-        dest = guard(Path("/"), rel)
+        # On Python 3.13 and earlier even Path.is_symlink() can raise inside a
+        # root-only directory. Only root_exists may probe the private leaf.
+        guard_parents(Path("/"), rel)
+        dest = Path("/") / rel
         if not root_exists(dest):
             result[dest] = src
     return result

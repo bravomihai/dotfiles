@@ -104,6 +104,22 @@ class EarlyRgbProfileTests(unittest.TestCase):
         data = json.loads(plan.seed[self.PROFILE].read_text())
         self.assertEqual(data, {"profile_name": "early-rgb", "controllers": []})
 
+    def test_seed_does_not_inspect_private_leaf(self):
+        import apply
+        import diff
+        from unittest.mock import patch
+        plan = resolve(catalog(), ["openrgb"], "desktop")
+        dest = Path("/") / self.PROFILE
+        original = Path.is_symlink
+        def private(path):
+            if path == dest:
+                raise PermissionError
+            return original(path)
+        with patch.object(Path, "is_symlink", private), patch.object(apply, "root_exists", return_value=False):
+            seeds = apply.missing_seeds(plan)
+        with patch.object(Path, "exists", side_effect=PermissionError):
+            self.assertEqual(diff.collect(plan, Path.home(), seeds)[0].kind, "system-missing")
+
     def test_seed_is_created_only_while_missing(self):
         import apply
         from unittest import mock

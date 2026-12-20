@@ -65,7 +65,8 @@ def collect(plan, home, system):
         else:
             drift.append(Drift(str(rel), "missing", "missing\n", rel, src))
     for dest, src in system.items():
-        if dest.exists():
+        # Seed files reach the plan only when missing. Never inspect private seed contents.
+        if dest.relative_to("/") not in plan.seed and dest.exists():
             drift.append(Drift(str(dest), "system", unified(src.read_bytes(), read_system(dest), "repo", str(dest)),
                                dest, src))
         else:
