@@ -376,3 +376,29 @@ class InlineTreeTests(unittest.TestCase):
             plan = resolve(catalog(), requested, "desktop")
             self.assertEqual(plan.independent(requested), ["hyprland"])
             self.assertIn("waybar", plan.modules)
+
+
+class ConsoleRepaintTests(unittest.TestCase):
+    def test_menu_repaints_on_a_text_console(self):
+        import menu
+        from unittest import mock
+        screen = mock.MagicMock()
+        screen.getmaxyx.return_value = (24, 80)
+        keys = iter([-1, ord("q")])
+        screen.getch.side_effect = lambda: next(keys)
+        writes = []
+        state = mock.MagicMock(spec=["cursor", "keys", "viewport", "handle"])
+        state.cursor, state.keys = 0, [0]
+        state.viewport.return_value = range(1)
+        out = mock.MagicMock()
+        out.write.side_effect = writes.append
+        with mock.patch.object(menu.progress, "on_text_console", return_value=True), \
+             mock.patch.object(menu.sys, "stdout", out), mock.patch.object(menu.theme, "styles",
+                                                                          return_value=__import__("collections").defaultdict(str)), \
+             mock.patch.object(menu.curses, "set_escdelay"), mock.patch.object(menu.curses, "curs_set"):
+            with self.assertRaises(SystemExit):
+                menu._screen(screen, "Title", {0: "Only"}, state, False)
+        screen.timeout.assert_called_with(1000)
+        # Both frames paint every line, though nothing changed in between.
+        self.assertEqual(sum("Only" in w for w in writes), 2)
+

@@ -9,6 +9,7 @@ from catalog import reasons
 from module_tree import ModuleTree, Scrollable
 from dataclasses import dataclass
 
+import progress
 import theme
 
 
@@ -162,7 +163,13 @@ def _screen(screen, title, labels, state, can_back):
     modules = isinstance(state, ModuleTree)
     previous = {}
     size = None
+    # On a text console the kernel prints straight onto the screen, and turning that down needs
+    # root, which isn't asked for until after the menu. Paint every line each second instead,
+    # so a stray kernel message is gone within a second.
+    console = progress.on_text_console()
     while True:
+        if console:
+            previous.clear()
         height, width = screen.getmaxyx()
         if size != (height, width):
             size = (height, width)
@@ -216,7 +223,11 @@ def _screen(screen, title, labels, state, can_back):
                 sys.stdout.write(f"\033[{y+1};1H{colors[role]}{text}\033[0m")
         sys.stdout.flush()
         previous = frame
+        # _read_key leaves the screen blocking, so set the wake-up again each time.
+        screen.timeout(1000 if console else -1)
         key = _read_key(screen)
+        if key == -1:
+            continue
         if key in (ord("q"), 3):
             raise SystemExit("Cancelled.")
         if key == 27 and can_back:
