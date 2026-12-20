@@ -116,7 +116,7 @@ fd = "fd-find"
 | Module | Status | Notes |
 | --- | --- | --- |
 | `bash`, `git`, `nvim`, `tmux`, CLI tools | reuse | `nvim` options like `clipboard` (wl-clipboard) need `variants` excluding `server` |
-| `ssh-hardening` | new, later removed | drop-in `/etc/ssh/sshd_config.d/10-dotfiles.conf`: no password auth, no root login. Now a README step, see below |
+| `ssh-hardening` | new, later removed | was a drop-in for keys-only SSH; SSH hardening is the user's own setup |
 | `firewall` | new | `nftables` ruleset, or `ufw` on Debian-likes; allow SSH + tailscale interface |
 | `auto-updates` | new | `unattended-upgrades` (apt) / `dnf-automatic` (dnf); rolling distros (pacman): none, report pending updates only |
 | `tailscale` | new | install + enable `tailscaled`; `tailscale up` stays manual (needs auth) |
@@ -279,11 +279,9 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant GH as GitHub
     participant T as systemd user timer
     participant R as ~/dotfiles
     participant N as notify
-    GH-->>T: Pi only: ntfy "poke" from an Action on push
     T->>R: git fetch
     alt behind AND clean tree AND tip signed by Mihail's key
         R->>R: git pull --ff-only
@@ -298,7 +296,7 @@ sequenceDiagram
 | Machine | Trigger |
 | --- | --- |
 | Desktop, laptop | user timer: on boot, on resume, periodic |
-| Pi | ntfy poke from a GitHub Action on push, plus daily poll as safety net |
+| Pi | daily poll |
 
 **Decisions.**
 - Signature check uses `git verify-commit` with an `allowed_signers` file in the repo (the desktop doesn't have `gpg.ssh.allowedSignersFile` set yet, so that's a prerequisite).
@@ -306,8 +304,6 @@ sequenceDiagram
 - Never runs sudo. `--sync` already skips packages, `/etc` and services; anything pending there goes into the notification.
 
 **Open questions.**
-- Self-hosted ntfy on the Pi or ntfy.sh with a secret topic?
-- Does the poke need auth, or is "poke = just fetch now" harmless enough?
 
 ## 11. Early RGB in the initramfs
 
@@ -359,7 +355,6 @@ The Pi is blocked on steps 2 and 3.
 - Docker vs Podman on the Pi; nftables vs ufw; how to avoid SSH lockout on firewall apply.
 - `[vars]`: generated option files or real templates?
 - arm64 CI runners vs emulation; nightly VM or manual only.
-- ntfy self-hosted or ntfy.sh; auth on the poke.
 - Initramfs tool detection by installed binary or by distro.
 
 ## Resolved during implementation
@@ -375,7 +370,7 @@ The Pi is blocked on steps 2 and 3.
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
-| SSH lockout, ntfy secret | ssh-hardening and autosync-poke left the installer; the README has the by-hand steps and every run ends with a one-line reminder | both need something only the user has (a public key that works, a topic shared with the push side). A module that waits on that is either blocked noise or a lockout risk |
+| SSH hardening, push poke | removed from the project | both are the user's own setup (a working public key, a topic shared with the push side), not something a dotfiles repo should decide |
 | Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
 | `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |

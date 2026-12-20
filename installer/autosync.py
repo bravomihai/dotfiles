@@ -4,14 +4,12 @@ fetch → if behind, clean, not diverged and the new tip is signed by a key in
 the checkout's own .allowed_signers → fast-forward → install.sh --sync.
 Never runs sudo: anything that needs it is reported as pending instead.
 """
-import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import urllib.request
 
 from catalog import ROOT
@@ -28,7 +26,7 @@ def git(*args, check=True):
 
 
 def ntfy_url(env=None):
-    """The topic URL is a secret, so it lives in a local file, never in the repo."""
+    """Optional phone notifications: an ntfy topic URL in a local file (a secret, never in the repo)."""
     env = os.environ if env is None else env
     config = Path(env.get("XDG_CONFIG_HOME") or Path(env.get("HOME", "~")).expanduser() / ".config")
     path = config / "dotfiles/ntfy"
@@ -102,26 +100,10 @@ def sync():
     return 0
 
 
-def listen():
-    """Pi: wait for an ntfy poke from the push workflow, then sync. A poke carries no data."""
-    url = ntfy_url()
-    if not url:
-        raise SystemExit("No ntfy topic in ~/.config/dotfiles/ntfy")
-    while True:
-        try:
-            with urllib.request.urlopen(url.rstrip("/") + "/json", timeout=600) as stream:
-                for line in stream:
-                    if json.loads(line).get("event") == "message":
-                        subprocess.run(["systemctl", "--user", "start", "dotfiles-sync.service"], check=False)
-        except (OSError, ValueError) as error:
-            print(f"ntfy stream: {error}", file=sys.stderr)
-            # Reconnect after a short pause; systemd restarts us if we die.
-            time.sleep(30)
-
 
 if __name__ == "__main__":
     try:
-        sys.exit(listen() if sys.argv[1:] == ["--listen"] else sync())
+        sys.exit(sync())
     except RuntimeError as error:
         notify("dotfiles sync failed", str(error))
         sys.exit(1)

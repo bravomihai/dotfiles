@@ -149,7 +149,6 @@ class TerminalTests(unittest.TestCase):
         self.assertRegex(output, rb"Full log: \S+\r?\n$")
         self.assertRegex(self.until(b")"), rb"^\d+s$")
         self.assertNotRegex(output, rb"User files +\S+ +\d+s")
-        self.assertIn(b"Not included, set up by hand (README)", output)
         self.assertIn(b"User files: ", output)
         self.assertNotIn(b"  create ", output)
         self.assertIn("✓ User files".encode(), output)

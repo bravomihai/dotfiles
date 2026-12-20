@@ -519,7 +519,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
               "then run ./install.sh --check")
     save_selection()
-    print("Not included, set up by hand (README): SSH keys-only login, ntfy push poke")
     print(f"Full log: {reporter.log_path}")
     print(f"Done ({progress.elapsed(time.monotonic() - started)})")
 

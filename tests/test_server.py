@@ -31,7 +31,7 @@ class ServerPlanTests(unittest.TestCase):
         for path in ("etc/dotfiles/nftables.conf",
                      "etc/systemd/journald.conf.d/10-dotfiles.conf"):
             self.assertIn(path, targets)
-        # Both need something only the user has (a public key, the ntfy topic): README covers them.
+        # SSH hardening and the push poke are the user's own setup, not part of this repo.
         self.assertFalse({"ssh-hardening", "autosync-poke"} & set(modules))
 
 
