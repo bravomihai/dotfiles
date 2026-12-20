@@ -11,6 +11,7 @@ import subprocess
 
 from apply import changes, deploy_home, deploy_system, reload_running, run as command
 from catalog import ROOT
+import openrgb
 
 
 @dataclass
@@ -91,6 +92,8 @@ def keep_local(item, plan, home):
 def run(plan, home, system, ask=None, out=print, *, image_tool=None, feeds_image=(), reloads=None):
     """Print every drift; with ask, resolve each one. Returns the exit status."""
     drift = collect(plan, home, system)
+    migrating = openrgb.UNIT in system and openrgb.legacy_profile()
+    linked = {dest for dest in system if dest.relative_to("/") in feeds_image} if migrating else set()
     selected = {}
     left = 0
     for item in drift:
@@ -100,15 +103,19 @@ def run(plan, home, system, ask=None, out=print, *, image_tool=None, feeds_image
             left += 1
             continue
         names = {"r": "keep repo", "l": "keep local", "s": "skip"}
-        answer = ask(item, " / ".join(f"[{c}] {names[c]}" for c in item.choices))
+        # Do not import machine-specific profile names into shared hooks during migration.
+        choices = "rs" if item.rel in linked else item.choices
+        answer = ask(item, " / ".join(f"[{c}] {names[c]}" for c in choices))
         if answer == "r" and item.kind.startswith("system"):
             selected[item.rel] = item.src
         elif answer == "r":
             keep_repo(item, plan, home)
-        elif answer == "l" and "l" in item.choices:
+        elif answer == "l" and "l" in choices:
             keep_local(item, plan, home)
         else:
             left += 1
+    if linked.intersection(selected) and not linked.issubset(selected):
+        raise ValueError("Select all changed OpenRGB boot files together or skip them all.")
     if selected:
         # Apply the approved subset once, after all prompts. Skipped files have no side effects.
         deploy_system(selected)

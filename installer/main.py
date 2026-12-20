@@ -19,6 +19,7 @@ import hosts
 import initramfs
 import catalog as catalog_module
 import menu
+import openrgb
 import preferences
 import progress
 import restore
@@ -453,6 +454,13 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             report(f"Skipped services ({key} isn't installable here):", *sorted(units), keep=True)
         # Seeds join the system files only while missing; once there they are the user's, never drift.
         system = system_changes(plan) | missing_seeds(plan)
+        if "openrgb" in plan.modules:
+            feeds_image.add(openrgb.PROFILE.relative_to("/"))
+            if openrgb.UNIT in system and openrgb.legacy_profile():
+                # The migration creates the private profile itself. Never seed over it.
+                system.pop(openrgb.PROFILE, None)
+                report("OpenRGB: preserve the old boot profile as early-rgb if missing.",
+                       "An existing profile is kept. Empty or invalid targets stop migration.", keep=True)
         services = inactive(plan.services)
         user_units = inactive(plan.user_services, user=True)
         groups = missing_groups(plan.groups)

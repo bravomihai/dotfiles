@@ -121,3 +121,54 @@ class EarlyRgbProfileTests(unittest.TestCase):
             with lstat(PermissionError), mock.patch.object(apply.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, answer, "")):
                 self.assertEqual(dest in apply.missing_seeds(plan), missing, answer)
 
+
+class ProfileMigrationTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.unit = Path(tmp.name) / "unit"
+        self.unit.write_text("ExecStart=/usr/bin/openrgb --profile legacy-name\n")
+        self.target = self.unit.with_name("early-rgb.json")
+        self.source = self.unit.with_name("legacy-name.json")
+
+    def test_preserve_private_data_and_never_overwrite(self):
+        import json
+        import openrgb
+        original = '{"profile_name":"legacy-name","controllers":[{"mode":3}],"future":true}'
+        self.source.write_text(original)
+        openrgb.migrate(self.unit, self.target)
+        self.assertEqual(self.source.read_text(), original)
+        self.assertEqual(json.loads(self.target.read_text()), dict(json.loads(original), profile_name="early-rgb"))
+        self.assertEqual(self.target.stat().st_mode & 0o777, 0o600)
+        before = self.target.read_bytes()
+        self.source.unlink()
+        openrgb.migrate(self.unit, self.target)
+        self.assertEqual(self.target.read_bytes(), before)
+
+    def test_fail_closed_on_invalid_or_missing_data(self):
+        import openrgb
+        with self.assertRaises(ValueError):
+            openrgb.migrate(self.unit, self.target)
+        self.source.write_text("broken")
+        with self.assertRaises(ValueError):
+            openrgb.migrate(self.unit, self.target)
+        self.assertFalse(self.target.exists())
+        self.target.write_text('{"profile_name":"early-rgb","controllers":[]}')
+        with self.assertRaises(ValueError):
+            openrgb.migrate(self.unit, self.target)
+        self.unit.write_text("ExecStart=openrgb --profile ../other")
+        with self.assertRaises(ValueError):
+            openrgb.migrate(self.unit, self.target)
+
+    def test_partial_diff_does_not_replace_boot_files(self):
+        import diff
+        import openrgb
+        from catalog import Plan
+        from unittest.mock import patch
+        files = {self.unit: self.unit, self.target: self.unit}
+        with patch.object(openrgb, "UNIT", self.unit), patch.object(openrgb, "legacy_profile", return_value="old"), \
+                patch("diff.deploy_system") as deploy, self.assertRaises(ValueError):
+            diff.run(Plan("desktop"), self.unit.parent, files, ask=lambda i, _: "r" if i.rel == self.unit else "s",
+                     feeds_image={f.relative_to("/") for f in files}, out=lambda *_: None)
+        deploy.assert_not_called()

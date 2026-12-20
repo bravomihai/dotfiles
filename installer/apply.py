@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import progress
+import openrgb
 
 
 def run(*args, parse=None, **kwargs):
@@ -186,6 +187,9 @@ def missing_seeds(plan):
 
 
 def deploy_system(files):
+    if openrgb.UNIT in files and openrgb.legacy_profile():
+        # Read private data only as root, before replacing the service or its hooks.
+        run("sudo", "/usr/bin/python3", "-IB", Path(openrgb.__file__).resolve())
     old = None
     for dest, src in files.items():
         if root_exists(dest):
