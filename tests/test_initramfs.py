@@ -47,6 +47,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(initramfs.add_files(plan, items, initramfs.TOOLS[0], ROOT), set())
 
 
+class ModeTests(unittest.TestCase):
+    def test_executable_sources_install_755(self):
+        from unittest.mock import patch
+        import apply
+        hook = HOOKS / "initramfs-tools/etc/initramfs-tools/hooks/openrgb"
+        unit = ROOT / "modules/openrgb/system/etc/systemd/system/openrgb-early.service"
+        with patch("apply.run") as run:
+            apply.deploy_system({Path("/nonexistent/hook"): hook, Path("/nonexistent/unit"): unit}, set())
+        modes = {c.args[-1]: c.args[4] for c in run.call_args_list if c.args[1] == "install"}
+        self.assertEqual(modes, {Path("/nonexistent/hook"): "755", Path("/nonexistent/unit"): "644"})
+
+
 class HookTests(unittest.TestCase):
     def test_shell_syntax(self):
         for path in HOOKS.rglob("*"):

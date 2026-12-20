@@ -164,7 +164,8 @@ def deploy_system(files, services):
                 old = Path(output("sudo", "mktemp", "-d", "/var/backups-dotfiles.XXXXXXXX")[0])
                 print(f"System backup: {old}")
             run("sudo", "install", "-D", "-m", "600", dest, old / dest.relative_to("/"))
-        run("sudo", "install", "-D", "-m", "644", src, dest)
+        # Executable in the repo (e.g. initramfs-tools hooks) stays executable in /etc.
+        run("sudo", "install", "-D", "-m", "755" if os.access(src, os.X_OK) else "644", src, dest)
     if files:
         run("sudo", "systemctl", "daemon-reload")
     if services:
