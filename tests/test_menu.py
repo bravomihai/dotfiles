@@ -403,6 +403,20 @@ class ConsoleRepaintTests(unittest.TestCase):
         self.assertEqual(sum("Only" in w for w in writes), 2)
 
 
+    def test_console_is_wiped_after_the_menu(self):
+        import menu
+        from unittest import mock
+        out = mock.MagicMock()
+        with mock.patch.object(menu.progress, "on_text_console", return_value=True), \
+             mock.patch.object(menu.curses, "wrapper", return_value=["bash"]), mock.patch.object(menu.sys, "stdout", out):
+            self.assertEqual(menu._display("t", {}, None, False), ["bash"])
+        out.write.assert_called_with("\x1b[H\x1b[2J")
+        out.reset_mock()
+        with mock.patch.object(menu.progress, "on_text_console", return_value=False), \
+             mock.patch.object(menu.curses, "wrapper", return_value=["bash"]), mock.patch.object(menu.sys, "stdout", out):
+            menu._display("t", {}, None, False)
+        out.write.assert_not_called()
+
 class EarlySudoTests(unittest.TestCase):
     def run_installer(self, *args):
         tmp = tempfile.TemporaryDirectory()
@@ -435,4 +449,3 @@ class EarlySudoTests(unittest.TestCase):
 
     def test_previews_never_ask(self):
         self.assertEqual(self.run_installer("--dry-run"), "")
-

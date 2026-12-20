@@ -244,6 +244,12 @@ def _display(*args):
         return curses.wrapper(_screen, *args)
     except curses.error as exc:
         raise ValueError(f"Unable to initialize terminal ({exc}). Check TERM and terminfo.") from exc
+    finally:
+        # Terminal emulators put the shell back from their alternate screen. The Linux console has
+        # none, so the menu would stay under the plan: wipe it.
+        if progress.on_text_console():
+            sys.stdout.write("\x1b[H\x1b[2J")
+            sys.stdout.flush()
 
 
 def confirm(can_back):
