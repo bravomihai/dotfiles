@@ -11,9 +11,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import progress
 
-def run(*args, **kwargs):
-    subprocess.run(args, check=True, **kwargs)
+
+def run(*args, parse=None, **kwargs):
+    """Run a command; in a quiet run its output goes to the log and parse() feeds the progress line."""
+    progress.current.run(args, parse, **kwargs)
 
 
 def output(*args):
@@ -71,7 +74,7 @@ def backup_dir(home):
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
     path = Path(tempfile.mkdtemp(dir=base, prefix=f"install-{stamp}-"))
-    print(f"Backup: {path}")
+    progress.current.say(f"Backup: {path}")
     return path
 
 
@@ -162,7 +165,7 @@ def deploy_system(files, services):
         if dest.exists():
             if old is None:
                 old = Path(output("sudo", "mktemp", "-d", "/var/backups-dotfiles.XXXXXXXX")[0])
-                print(f"System backup: {old}")
+                progress.current.say(f"System backup: {old}")
             run("sudo", "install", "-D", "-m", "600", dest, old / dest.relative_to("/"))
         # Executable in the repo (e.g. initramfs-tools hooks) stays executable in /etc.
         run("sudo", "install", "-D", "-m", "755" if os.access(src, os.X_OK) else "644", src, dest)

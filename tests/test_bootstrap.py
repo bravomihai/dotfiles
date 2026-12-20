@@ -34,21 +34,24 @@ class BootstrapTests(unittest.TestCase):
         request = self.packages(self.aur_plan("brave-bin", "1password"), set())
         self.assertTrue(request.build_yay)
         self.assertEqual(request.official, {"git", "base-devel"})
-        with patch("bootstrap.run") as run, patch("builtins.input", return_value="y"):
+        with patch("bootstrap.run") as run, patch("bootstrap.subprocess.run") as fetch, \
+                patch("builtins.input", return_value="y"):
             bootstrap.install(request, self.pacman)
         calls = [c.args for c in run.call_args_list]
         self.assertEqual(calls[0][:4], ("sudo", "pacman", "-Syu", "--needed"))
         self.assertIn(("makepkg", "-si"), calls)
         self.assertEqual(calls[-1], ("yay", "-S", "--needed", "1password", "brave-bin"))
-        self.assertEqual(sum("clone" in args for args in calls), 1)
+        self.assertEqual(sum("clone" in c.args[0] for c in fetch.call_args_list), 1)
         which.return_value = "/usr/bin/yay"
         self.assertFalse(self.packages(self.aur_plan("brave-bin"), set()).build_yay)
 
+    @patch("bootstrap.subprocess.run")
     @patch("bootstrap.run")
-    def test_declined_recipe_never_builds(self, run):
+    def test_declined_recipe_never_builds(self, run, fetch):
         with patch("builtins.input", return_value="n"), self.assertRaises(SystemExit):
-            bootstrap.install_yay()
-        self.assertTrue(all(c.args[0] == "git" for c in run.call_args_list))
+            bootstrap.build_helper()
+        run.assert_not_called()
+        self.assertTrue(all(c.args[0][0] == "git" for c in fetch.call_args_list))
 
     def test_no_python_readonly_modes_never_call_sudo(self):
         with tempfile.TemporaryDirectory() as tmp:

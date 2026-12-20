@@ -17,6 +17,7 @@ import initramfs
 import catalog as catalog_module
 import menu
 import preferences
+import progress
 import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
@@ -69,6 +70,8 @@ def main():
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
     parser.add_argument("--list", action="store_true", help="list modules, or earlier runs with --restore")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="full plan and package manager output (default when not in a terminal)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--restore", nargs="?", const="latest", metavar="RUN",
                       help="undo the home changes of an earlier run (default: the latest)")
@@ -308,18 +311,28 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             remember(home, roots, plan, previous, profile, preferences)
 
     summary = notes + [f"Variant: {variant}"]
+    # In a terminal the plan is short and the run shows progress; -v (or a pipe) keeps every line.
+    quiet = not args.verbose and sys.stdout.isatty()
+    brief = list(notes)
     if backend is None and not args.configs_only:
         summary.append("No supported package manager found. User settings only.")
         args.configs_only = True
 
-    def report(*parts):
-        summary.append(" ".join(str(part) for part in parts if part))
+    def report(*parts, keep=False):
+        line = " ".join(str(part) for part in parts if part)
+        summary.append(line)
+        if keep:
+            brief.append(line)
 
 
     if dropped and not replay:
-        report("Not available here:", ", ".join(dropped))
+        report("Not available here:", ", ".join(dropped), keep=True)
     if args.sync:
-        report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings")
+        report("Sync:", ", ".join(sorted(scope)) if scope else "all saved user settings", keep=True)
+    chosen = [k for k in plan.modules if k in roots and (not scope or k in scope)]
+    automatic = len([k for k in plan.modules if k not in roots and (not scope or k in scope)])
+    brief.append(f"Variant: {variant}" + (f" · {backend.name}" if backend and not args.configs_only else ""))
+    brief.append("Modules: " + ", ".join(chosen) + (f" (+{automatic} automatic)" if automatic else ""))
     for key, selected in plan.modules.items():
         if scope and key not in scope:
             continue
@@ -358,10 +371,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             for source, names in extras_sources.items():
                 plan.extra.setdefault(source, set()).update(names)
             listed = extras | {f"{s[1]}:{n}" for s, names in extras_sources.items() for n in names}
-            report(f"Extra packages from {extras_file}:", *sorted(listed))
+            report(f"Extra packages from {extras_file}:", *sorted(listed), keep=True)
         request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
         for key, units in orphaned_services(items, plan, backend, request.skipped).items():
-            report(f"Skipped services ({key} isn't installable here):", *sorted(units))
+            report(f"Skipped services ({key} isn't installable here):", *sorted(units), keep=True)
         system = system_changes(plan)
         services = inactive(plan.services)
         user_units = inactive(plan.user_services, user=True)
@@ -370,40 +383,52 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
-        report("User settings only. Skipping package and system checks.")
+        report("User settings only. Skipping package and system checks.", keep=True)
     for line in bootstrap.describe(request, backend):
-        report(*line)
+        report(*line, keep=not line[0].startswith("Missing packages"))
+    if request.official:
+        brief.append(f"Packages: {len(request.official)} to install")
     for (schema, key), value in desktop.items():
         report("User setting:", schema, key, "→", value)
     report(f"Home changes: {len(todo)}")
+    if desktop:
+        brief.append(f"Desktop settings: {len(desktop)}")
+    if todo:
+        replaced = sum(rel in conflicts for rel in todo)
+        brief.append(f"Home: {len(todo)} files" + (f", {replaced} replaced (backed up first)" if replaced else ""))
+    if system:
+        brief.append(f"System files: {len(system)}" + (" (reloads running services)" if plan.reload else ""))
     for rel in todo:
         report("  backup + replace" if rel in conflicts else "  create", rel)
     report("System files:", *system)
-    report("Enable/start:", *sorted(services))
+    report("Enable/start:", *sorted(services), keep=bool(services))
     if user_units:
-        report("Enable/start (user):", *sorted(user_units))
+        report("Enable/start (user):", *sorted(user_units), keep=True)
     if groups:
-        report("Join groups (log out and back in after):", *sorted(groups))
+        report("Join groups (log out and back in after):", *sorted(groups), keep=True)
     if system and plan.reload:
         report("Reload if running:", *sorted(plan.reload))
     for rel, module in sorted(blocked.items()):
-        report(f"Blocked: {module} needs a non-empty ~/{rel} first")
+        report(f"Blocked: {module} needs a non-empty ~/{rel} first", keep=True)
     rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in system)
     if feeds_image and not args.configs_only:
         driver, vendor = initramfs.smbus_driver()
         report(f"Initramfs: {image_tool.name if image_tool else 'no supported tool found'};"
-               f" SMBus driver {driver or 'none'} ({vendor})")
+               f" SMBus driver {driver or 'none'} ({vendor})", keep=True)
         if rebuild:
-            report("Rebuild initramfs:", " ".join(image_tool.rebuild))
-        report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.")
+            report("Rebuild initramfs:", " ".join(image_tool.rebuild), keep=True)
+        report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.", keep=True)
     packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop or groups or user_units)
     if args.check:
         # Hint only: hand-written local files are optional and never change the exit code.
         for rel, module in sorted(plan.local_files.items()):
             if not (home / rel).exists():
-                report(f"Note: optional ~/{rel} ({module}) not found")
-    print(*summary, sep="\n")
+                report(f"Note: optional ~/{rel} ({module}) not found", keep=True)
+    if quiet:
+        print(*brief, "(-v shows every file and package)", sep="\n")
+    else:
+        print(*summary, sep="\n")
     if not pending:
         if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
@@ -424,17 +449,17 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
-    if packages_pending:
-        bootstrap.install(request, backend)
-    preferences.apply(desktop)
-    deploy_home(plan, home)
-    deploy_system(system, services)
-    if rebuild:
-        run(*image_tool.rebuild)
-    enable_user(user_units)
-    if system:
-        reload_running(plan.reload)
-    join_groups(groups)
+    reporter = progress.configure(not quiet, state_dir(home))
+    with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
+        # Every question comes before the first step, so a quiet run never stops halfway.
+        helper = bootstrap.review_helper(Path(tmp)) if quiet and request.helper else None
+        if quiet and (packages_pending or system or services or groups or rebuild):
+            progress.sudo_keepalive()
+        try:
+            apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
+                        user_units, groups, reporter, helper)
+        finally:
+            reporter.finish()
     if services and inactive(services):
         if not kernel_replaced():
             raise ValueError("Check systemd service status")
@@ -442,6 +467,50 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
               "then run ./install.sh --check")
     save_selection()
     print("Done. No session reload requested.")
+
+
+def apply_steps(plan, home, request, backend, desktop, system, services, image_tool,
+                user_units, groups, reporter, helper=None):
+    """The apply phase, one titled step each; quiet runs show them as progress lines."""
+    if request.official:
+        with reporter.stage("Packages") as step:
+            step.count(0, len(request.official))
+            backend.install(request.official)
+            step.done = max(step.done, step.total or 0)
+    if request.helper:
+        with reporter.stage("AUR helper"):
+            bootstrap.build_helper(helper)
+    if request.aur:
+        with reporter.stage("AUR packages") as step:
+            step.count(0, len(request.aur))
+            bootstrap.install_aur(request.aur)
+            step.done = step.total
+    if desktop:
+        with reporter.stage("Desktop settings") as step:
+            preferences.apply(desktop)
+            step.count(len(desktop), len(desktop))
+    if changes(plan, home):
+        with reporter.stage("Home files") as step:
+            count = len(changes(plan, home))
+            deploy_home(plan, home)
+            step.count(count, count)
+    if system or services:
+        with reporter.stage("System files") as step:
+            deploy_system(system, services)
+            step.detail = ", ".join(f"{n} {what}" for n, what in ((len(system), "files"), (len(services), "services")) if n)
+    if image_tool:
+        with reporter.stage("Initramfs"):
+            run(*image_tool.rebuild, parse=progress.parse_lines)
+    if user_units:
+        with reporter.stage("User services"):
+            enable_user(user_units)
+    if system and plan.reload:
+        with reporter.stage("Reload services"):
+            reload_running(plan.reload)
+    if groups:
+        with reporter.stage("Groups") as step:
+            join_groups(groups)
+            step.detail = ", ".join(sorted(groups))
 
 
 if __name__ == "__main__":

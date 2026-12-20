@@ -1,0 +1,100 @@
+"""Quiet runs: progress lines, the log, and what a failure shows."""
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "installer"))
+import progress
+
+
+class ParserTests(unittest.TestCase):
+    def test_pacman_counts_downloads_then_installs(self):
+        step = progress.Step(None, "Packages")
+        for line in ["Packages (3)  New Version", " htop-3.5-1-x86_64 downloading...",
+                     " tree-2.3-1-x86_64 downloading...", "installing htop...",
+                     "Optional dependencies for htop", "upgrading tree..."]:
+            progress.parse_pacman(step, line)
+        self.assertEqual((step.done, step.total, step.detail), (2, 3, "installing"))
+
+    def test_apt_status_feed(self):
+        step = progress.Step(None, "Packages")
+        progress.parse_apt(step, "dlstatus:4:17.1177:Retrieving file 4 of 15")
+        self.assertEqual((step.detail, round(step.fraction, 2)), ("downloading", 0.17))
+        step.count(0, 8)
+        progress.parse_apt(step, "Setting up htop ...pmstatus:htop:62.5:Installing htop")
+        self.assertEqual((step.detail, step.fraction, step.done), ("installing", 0.625, 5))
+
+    def test_dnf_counter(self):
+        step = progress.Step(None, "Packages")
+        progress.parse_dnf(step, "[ 12/208] Installing htop-0:3.4-1.x86_64 100% |")
+        progress.parse_dnf(step, "Running scriptlet")
+        self.assertEqual((step.done, step.total, step.detail), (12, 208, "installing"))
+
+    def test_bar_rendering(self):
+        step = progress.Step(None, "Packages")
+        step.count(5, 10)
+        self.assertEqual(step.render(), " 5/10  " + "━" * 10 + "╌" * 10)
+        step.count(10)
+        self.assertEqual(step.summary(), "10/10")
+
+
+class ReporterTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log = Path(tmp.name) / "logs/install.log"
+        self.out = io.StringIO()
+        self.reporter = progress.Reporter(verbose=False, log=self.log, stream=self.out)
+        self.addCleanup(self.reporter.finish)
+
+    def test_output_goes_to_the_log(self):
+        with self.reporter.stage("Home files"):
+            self.reporter.run(["sh", "-c", "echo noisy; echo more noise >&2"])
+        self.reporter.say("Backup: somewhere")
+        self.reporter.finish()
+        screen = self.out.getvalue()
+        self.assertNotIn("noisy", screen)
+        self.assertIn("✓ Home files", screen)
+        self.assertIn("Backup: somewhere", screen)
+        self.assertIn(f"Log: {self.log}", screen)
+        self.assertIn("more noise", self.log.read_text())
+
+    def test_failure_shows_the_tail_and_names_the_log(self):
+        with self.assertRaises(progress.StepFailed) as caught:
+            with self.reporter.stage("Packages"):
+                self.reporter.run(["sh", "-c", "seq 1 30; echo 'E: broken packages'; exit 100"])
+        screen = self.out.getvalue()
+        self.assertIn("✗ Packages", screen)
+        self.assertIn("│ E: broken packages", screen)
+        self.assertNotIn("│ 10\n", screen)
+        self.assertIn("exited 100", str(caught.exception))
+        self.assertIn(str(self.log), str(caught.exception))
+
+    def test_commands_never_wait_for_input(self):
+        with self.reporter.stage("Packages"):
+            self.reporter.run(["sh", "-c", "read answer; echo got:$answer"])
+        self.reporter.finish()
+        self.assertIn("got:", self.log.read_text())
+
+    def test_verbose_prints_everything(self):
+        reporter = progress.Reporter(verbose=True, stream=self.out)
+        with reporter.stage("Packages"):
+            reporter.say("Backup: x")
+        self.assertIn("==> Packages", self.out.getvalue())
+        self.assertIn("Backup: x", self.out.getvalue())
+
+    def test_old_logs_are_pruned(self):
+        logs = self.log.parent
+        logs.mkdir(parents=True)
+        for n in range(30):
+            (logs / f"install-2026010{n:02d}.log").touch()
+        progress.configure(False, logs.parent)
+        self.assertEqual(len(list(logs.glob("install-*.log"))), progress.KEEP_LOGS - 1)
+        progress.configure(True)
+
+
+if __name__ == "__main__":
+    unittest.main()

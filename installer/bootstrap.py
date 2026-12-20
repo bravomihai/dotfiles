@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from apply import run
+import progress
 from catalog import PACKAGE
 
 YAY = "https://aur.archlinux.org/yay-bin.git"
@@ -59,9 +60,15 @@ class Backend:
         return package
 
     def install(self, packages):
-        if packages:
-            flags = [self.yes_flag] if os.environ.get("DOTFILES_ASSUME_YES") == "1" else []
-            run(*self.install_cmd, *flags, *sorted(packages))
+        if not packages:
+            return
+        quiet = not progress.current.verbose
+        # A quiet run already asked: you confirmed this exact package list.
+        flags = [self.yes_flag] if quiet or os.environ.get("DOTFILES_ASSUME_YES") == "1" else []
+        if quiet and self.name == "apt":
+            flags += ["-o", "APT::Status-Fd=1"]
+        parse = {"pacman": progress.parse_pacman, "apt": progress.parse_apt, "dnf": progress.parse_dnf}.get(self.name, progress.parse_lines)
+        run(*self.install_cmd, *flags, *sorted(packages), parse=parse)
 
 
 def _apt_backports_only():
@@ -130,6 +137,11 @@ class Packages:
     def pending(self):
         return bool(self.official or self.aur)
 
+    @property
+    def helper(self):
+        """An AUR helper has to be built first."""
+        return self.build_yay
+
 
 def describe(request, backend):
     """Plan summary lines for the package part of a run."""
@@ -194,19 +206,36 @@ def parse_extra(text, path="extra-packages.txt"):
     return plain, extra
 
 
-def install_yay():
-    with tempfile.TemporaryDirectory(prefix="dotfiles-yay-") as tmp:
-        source = Path(tmp) / "yay-bin"
-        run("git", "clone", "--depth", "1", YAY, source)
-        run("git", "--no-pager", "show", "--format=short", "HEAD", cwd=source)
-        if input("Build and install this AUR recipe as your user? [y/N] ").strip().lower() != "y":
-            raise SystemExit("Cancelled before makepkg.")
-        run("makepkg", "-si", cwd=source)
+def review_helper(tmp):
+    """Fetch the yay-bin recipe and show it; nothing is built until you say yes."""
+    source = Path(tmp) / "yay-bin"
+    subprocess.run(["git", "clone", "--quiet", "--depth", "1", YAY, str(source)], check=True)
+    subprocess.run(["git", "--no-pager", "show", "--format=short", "HEAD"], cwd=source, check=True)
+    if input("Build and install this AUR recipe as your user? [y/N] ").strip().lower() != "y":
+        raise SystemExit("Cancelled before makepkg.")
+    return source
+
+
+def build_helper(source=None):
+    """Build yay-bin from a reviewed recipe (or fetch and review it now)."""
+    if source is None:
+        with tempfile.TemporaryDirectory(prefix="dotfiles-yay-") as tmp:
+            build_helper(review_helper(tmp))
+        return
+    flags = [] if progress.current.verbose else ["--noconfirm"]
+    run("makepkg", "-si", *flags, cwd=source, parse=progress.parse_lines)
+
+
+def install_aur(names):
+    # Quiet runs listed these in the plan you confirmed; -v keeps yay's own review menus.
+    flags = [] if progress.current.verbose else [
+        "--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None"]
+    run("yay", "-S", "--needed", *flags, *sorted(names), parse=progress.parse_lines)
 
 
 def install(request, backend):
     backend.install(request.official)
     if request.build_yay:
-        install_yay()
+        build_helper()
     if request.aur:
-        run("yay", "-S", "--needed", *sorted(request.aur))
+        install_aur(request.aur)

@@ -386,3 +386,4 @@ The Pi is blocked on steps 2 and 3.
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; apps go in a local `~/.config/dotfiles/extra-packages.txt` (`aur:` prefix for AUR) |
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
 | Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--check` keep working after a module is removed |
+| Install output | quiet by default in a terminal: short plan, prompts first, one progress line per step, output to `$XDG_STATE_HOME/dotfiles/logs`; `-v` or a non-terminal keeps full output | the package manager's output buried the installer's own messages |
