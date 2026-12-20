@@ -9,6 +9,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 import bootstrap
+import progress
+# Assertions use the Unicode set whatever terminal runs the tests.
+progress.GLYPHS = progress.glyphs("xterm-256color")
 import catalog as cat
 from catalog import Plan, catalog, resolve
 

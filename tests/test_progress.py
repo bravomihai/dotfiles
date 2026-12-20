@@ -8,6 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 import progress
+# Assertions use the Unicode set whatever terminal runs the tests.
+progress.GLYPHS = progress.glyphs("xterm-256color")
 
 
 class ParserTests(unittest.TestCase):
@@ -33,8 +35,16 @@ class ParserTests(unittest.TestCase):
         progress.parse_dnf(step, "Running scriptlet")
         self.assertEqual((step.done, step.total, step.detail), (12, 208, "installing"))
 
+    def test_linux_console_gets_ascii(self):
+        console = progress.glyphs("linux")
+        self.assertTrue(all(c.isascii() for v in console.values() for c in v))
+        self.assertNotEqual(console["full"], console["empty"])
+        self.assertEqual(progress.glyphs("xterm-kitty")["full"], "━")
+
     def test_bar_rendering(self):
         step = progress.Step(None, "Packages")
+        self.addCleanup(setattr, progress, "GLYPHS", progress.GLYPHS)
+        progress.GLYPHS = progress.glyphs("xterm-256color")
         step.count(5, 10)
         self.assertEqual(step.render(), " 5/10  " + "━" * 10 + "╌" * 10)
         step.count(10)

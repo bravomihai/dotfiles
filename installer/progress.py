@@ -15,7 +15,17 @@ import sys
 import threading
 import time
 
-SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+def glyphs(term=None):
+    """Drawing characters. The Linux text console's fonts lack box drawing and braille
+    (every missing glyph shows as the same block, so a bar looks full), so it gets ASCII."""
+    term = os.environ.get("TERM", "") if term is None else term
+    if term == "linux":
+        return {"spin": "|/-\\", "done": "+", "fail": "x", "part": "~", "full": "#", "empty": "-", "rest": "."}
+    return {"spin": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "done": "✓", "fail": "✗", "part": "◐", "full": "━", "empty": "╌", "rest": "·"}
+
+
+GLYPHS = glyphs()
 TAIL = 20
 KEEP_LOGS = 20
 
@@ -89,7 +99,7 @@ class Reporter:
         if self._thread:
             self._thread.join()
         self.step = None
-        mark = "✓" if ok else "✗"
+        mark = GLYPHS["done"] if ok else GLYPHS["fail"]
         line = f" {mark} {step.title:<16} {step.summary()}".rstrip()
         clear = "\r\x1b[2K" if self.live else ""
         with self._lock:
@@ -102,7 +112,8 @@ class Reporter:
             if step is None:
                 continue
             width = shutil.get_terminal_size((80, 24)).columns
-            line = f" {SPINNER[frame % len(SPINNER)]} {step.title:<16} {step.render()}"
+            spin = GLYPHS["spin"]
+            line = f" {spin[frame % len(spin)]} {step.title:<16} {step.render()}"
             frame += 1
             with self._lock:
                 self.stream.write("\r\x1b[2K" + line[:width - 1])
@@ -165,7 +176,7 @@ class Step:
             parts.append(f"{self.done}/{self.total}".rjust(2 * len(str(self.total)) + 1))
         if fraction is not None:
             filled = round(fraction * 20)
-            parts.append("━" * filled + "╌" * (20 - filled))
+            parts.append(GLYPHS["full"] * filled + GLYPHS["empty"] * (20 - filled))
         if self.detail:
             parts.append(self.detail)
         return "  ".join(parts)

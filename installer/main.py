@@ -250,16 +250,16 @@ def module_view(plan, request, backend, installed, index, limit=3):
         if key not in new and key not in missing:
             ready.append(key)
             continue
-        mark = "◐" if key in missing else "✓"
+        mark = progress.GLYPHS["part"] if key in missing else progress.GLYPHS["done"]
         parts = [names(new[key])] if key in new else ["nothing new"]
         if key in missing:
             parts.append("not packaged here: " + names(missing[key]))
         lines.append(f"  {mark} {key:<{width}}  " + " · ".join(parts))
     for owner in set(new) - set(plan.modules):
-        lines.append(f"  ✓ {owner:<{width}}  {names(new[owner])}")
+        lines.append(f"  {progress.GLYPHS['done']} {owner:<{width}}  {names(new[owner])}")
     header = [f"Installing with {backend.name}:"] if lines else []
     if ready:
-        lines.append("  · already set up or config only: " + ", ".join(ready))
+        lines.append(f"  {progress.GLYPHS['rest']} already set up or config only: " + ", ".join(ready))
     return header + lines
 
 
