@@ -184,6 +184,8 @@ def packages(plan, installed, backend, index=None):
             skipped.update(f"{n} ({owner} {source} only)" for n in names)
     if backend.name == "pacman":
         aur = plan.extra.get(("pacman", "aur"), set()) - installed
+        if shutil.which("yay"):
+            aur.discard("yay-bin")  # any yay will do; don't swap a source build for the binary
         build_yay = bool(aur and not shutil.which("yay"))
         if aur:
             official.update({"git", "base-devel"} - installed)

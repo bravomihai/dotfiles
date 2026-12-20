@@ -1,2 +1,2 @@
 variant = "desktop"
-modules = ["bash", "git", "nvim", "hyprland", "gtk", "paccache", "autosync", "openrgb"]
+modules = ["bash", "git", "nvim", "hyprland", "gtk", "qt", "waybar", "mako", "hypr-look", "hypr-animations", "paccache", "autosync", "openrgb", "yay"]

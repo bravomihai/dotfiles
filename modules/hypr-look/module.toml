@@ -1,0 +1,3 @@
+name = "Window look (Hyprland)"
+category = "Appearance"
+variants = ["desktop", "laptop", "generic"]

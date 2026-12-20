@@ -1,4 +1,4 @@
-name = "Idle and lock"
+name = "Idle and lock (hypridle)"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["hypridle"]

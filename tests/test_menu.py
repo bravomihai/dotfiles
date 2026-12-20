@@ -17,6 +17,14 @@ from menu import Selection, _row
 from catalog import catalog, resolve
 from module_tree import ModuleTree
 import progress
+
+
+def chained():
+    """The real catalog with Hyprland's bar pulling the whole Waybar module, as it did before the
+    Appearance split: the deepest shared-dependency chain (bar → network.menu → dmenu → rofi)."""
+    items = catalog()
+    items["hyprland"]["options"]["bar"] = {"name": "Waybar", "modules": ["waybar"]}
+    return items
 # Assertions use the Unicode set whatever terminal runs the tests.
 progress.GLYPHS = progress.glyphs("xterm-256color")
 
@@ -130,20 +138,17 @@ class TerminalTests(unittest.TestCase):
         self.launch("hyprland", "-i")
         self.until(b"Space toggle")
         os.write(self.master, b"ljnjj ")
-        self.until(b"[ ] Rofi")
-        self.until(b"[x] Waybar")
-        os.write(self.master, b"\x1b[C")
-        expanded = self.until(b"[x] Workspaces")
-        self.assertNotIn(b"[+] Waybar", expanded)
-        os.write(self.master, b"ljjjjjlll")
-        self.until(b"[+] Rofi")
-        os.write(self.master, b" ")
-        self.until(b"[ ] Network menu")
+        self.until(b"[ ] Rofi launcher")
+        self.until(b"[x] Start Waybar")
+        os.write(self.master, b"k ")
+        self.until(b"[x] Rofi launcher")
         os.write(self.master, b"\r")
         output = self.until(b"User files: ")
-        self.assertIn(b"[x] hyprland bar", output)
-        self.assertNotIn(b"[+] rofi", output)
+        self.assertIn(b"[x] hyprland launcher, bar", output)
+        self.assertIn(b"[+] rofi", output)
         self.assertNotIn(b"[+] kitty", output)
+        # Starting Waybar no longer drags in its look: that's Appearance → Bar (Waybar).
+        self.assertNotIn(b"[+] waybar", output)
         self.assertEqual(self.proc.wait(3), 0)
 
     def test_quiet_plan_and_progress(self):
@@ -162,14 +167,14 @@ class TerminalTests(unittest.TestCase):
 class SectionTests(unittest.TestCase):
     def setUp(self):
         self.items = catalog()
-        self.tree = ModuleTree(self.items, "desktop", list(self.items), ["bash", "git"], grouped=True)
+        self.tree = ModuleTree(self.items, "desktop", list(self.items), ["bash"], grouped=True)
 
     def test_starts_with_closed_sections_only(self):
         rows = [self.tree.describe(i)[0] for i in range(len(self.tree.rows))]
         self.assertTrue(all(r.section for r in self.tree.rows), rows)
-        self.assertEqual([r.section for r in self.tree.rows][:4], ["Shell", "Development", "Desktop", "System"])
+        self.assertEqual([r.section for r in self.tree.rows][:5], ["Shell", "Desktop", "Appearance", "Development", "System"])
         shell = rows[0]
-        self.assertRegex(shell, r"^▸ \[-\] Shell +2/\d+$")
+        self.assertRegex(shell, r"^▸ \[-\] Shell +1/\d+$")
         self.assertNotIn("Bash", "".join(rows))
 
     def test_open_section_lists_modules_by_name_without_category(self):
@@ -215,13 +220,13 @@ class SectionTests(unittest.TestCase):
 
 class DependencyTests(unittest.TestCase):
     def test_explicit_and_automatic_rofi(self):
-        plan = resolve(catalog(), ["waybar"], "desktop", graph_only=True)
+        plan = resolve(chained(), ["waybar"], "desktop", graph_only=True)
         self.assertEqual(_row("rofi", "Rofi", set(), plan), "[+] Rofi  ← networkmanager-dmenu")
         self.assertEqual(_row("rofi", "Rofi", {"rofi"}, plan), "[x] Rofi  ← networkmanager-dmenu")
         self.assertFalse(plan.links)
 
     def test_all_requesters_and_preview_consistency(self):
-        items = catalog()
+        items = chained()
         for opts in (["bar", "launcher", "emoji"], ["bar"], ["clipboard"], []):
             def choose(key, specs, defaults):
                 return opts if key == "hyprland" else defaults
@@ -238,7 +243,7 @@ class DependencyTests(unittest.TestCase):
 
 class InlineTreeTests(unittest.TestCase):
     def setUp(self):
-        items = catalog()
+        items = chained()
         self.model = ModuleTree(items, "desktop", items, ["hyprland", "nvim"])
 
     def focus(self, *path):
@@ -335,7 +340,7 @@ class InlineTreeTests(unittest.TestCase):
         self.assertIn("networkmanager-dmenu", tree.plan.modules)
 
     def test_saved_options_on_first_render(self):
-        items = catalog()
+        items = chained()
         tree = ModuleTree(items, "laptop", items, ["hyprland"],
                           {"hyprland": ["bar"], "waybar": ["network", "obsolete"]})
         self.assertEqual(tree.plan.modules, {"waybar": ["network"], "hyprland": ["bar"]})
@@ -397,7 +402,7 @@ class InlineTreeTests(unittest.TestCase):
             self.assertTrue(self.model.automatic(self.model.rows[self.model.cursor]))
 
     def test_standalone_waybar_then_hyprland(self):
-        items = catalog()
+        items = chained()
         self.model = model = ModuleTree(items, "desktop", items, ["waybar"])
         self.focus("hyprland")
         model.handle(32, 10)
@@ -430,7 +435,7 @@ class InlineTreeTests(unittest.TestCase):
 
     def test_combined_cli_uses_same_roots_in_any_order(self):
         for requested in (["hyprland", "waybar"], ["waybar", "hyprland"]):
-            plan = resolve(catalog(), requested, "desktop")
+            plan = resolve(chained(), requested, "desktop")
             self.assertEqual(plan.independent(requested), ["hyprland"])
             self.assertIn("waybar", plan.modules)
 

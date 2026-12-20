@@ -51,7 +51,7 @@ def remember(home, roots, plan, previous, profile, preferences=None):
     if previous and previous["variant"] != plan.variant:
         others[previous["variant"]] = {k: v for k, v in previous.items() if k != "others"}
     others.pop(plan.variant, None)
-    data = {"version": 3, "variant": plan.variant, "profile": profile, "roots": roots,
+    data = {"version": 4, "variant": plan.variant, "profile": profile, "roots": roots,
             "options": plan.modules, "others": others}
     data["preferences"] = {k: v for k, v in (preferences or {}).items()
                            if k in plan.modules and set(v) != set(plan.modules[k])}
@@ -123,6 +123,7 @@ def main():
     # Older plans recorded [] for a fixed, fully enabled Waybar.
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
+    upgrade_selection(previous)
     gone = forget_removed(previous, items)
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
@@ -190,6 +191,23 @@ def restore_command(args, parser):
     restore.apply(home, run, remove, put_back)
     print("Done. The saved selection is unchanged; run --check to compare.")
     return 1 if conflicts else None
+
+
+def upgrade_selection(previous):
+    """Version 4 split Hyprland's looks into Appearance modules. Keep what an older run installed:
+    Waybar, Mako and Qt came along with Hyprland's options, the window look and animations were part of it."""
+    for entry in [previous, *previous.get("others", {}).values()]:
+        if not entry or entry.get("version", 1) >= 4:
+            continue
+        had = entry.get("options", {})
+        roots = entry.setdefault("roots", [])
+        extra = [m for m in ("waybar", "mako", "qt") if m in had]
+        if "hyprland" in had:
+            extra += ["hypr-look", "hypr-animations"]
+        roots += [m for m in extra if m not in roots]
+        if "hyprland" in had:
+            had["hyprland"] = [o for o in had["hyprland"] if o != "qt"]
+        entry["version"] = 4
 
 
 def forget_removed(previous, items):

@@ -1,5 +1,5 @@
-name = "Qt dark theme"
-category = "Desktop"
+name = "Dark theme (Qt apps)"
+category = "Appearance"
 variants = ["desktop", "laptop", "generic"]
 packages = ["qt6ct"]
 core = ["qt6ct"]

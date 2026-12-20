@@ -77,6 +77,17 @@ class PackagesTests(unittest.TestCase):
         self.assertFalse(request.build_yay)
         self.assertEqual(request.skipped, {"brave-bin (pacman aur only)"})
 
+    def test_yay_bin_is_skipped_when_any_yay_exists(self):
+        from unittest import mock
+        pacman = bootstrap.detect({"ID": "arch"})
+        plan = self.plan(set(), extra={("pacman", "aur"): {"yay-bin", "brave-bin"}})
+        with mock.patch.object(bootstrap.shutil, "which", return_value=None):
+            request = bootstrap.packages(plan, set(), pacman)
+            self.assertEqual((request.aur, request.build_yay), ({"yay-bin", "brave-bin"}, True))
+        with mock.patch.object(bootstrap.shutil, "which", return_value="/usr/bin/yay"):
+            request = bootstrap.packages(plan, set(), pacman)
+            self.assertEqual((request.aur, request.build_yay), ({"brave-bin"}, False))
+
     def test_apt_installed_keeps_only_ii(self):
         out = "ii  git\nrc  removed\nii  bash\n"
         with patch("bootstrap.subprocess.check_output", return_value=out):

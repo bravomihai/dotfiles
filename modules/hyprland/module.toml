@@ -7,28 +7,30 @@ core = ["hyprland"]
 settings = ".config/hypr/dotfiles_options.lua"
 
 [options.terminal]
-name = "Kitty terminal shortcut"
+name = "Kitty terminal"
 modules = ["kitty"]
 
 [options.launcher]
-name = "Rofi launcher shortcuts"
+name = "Rofi launcher"
 modules = ["rofi"]
 
 [options.bar]
-name = "Waybar"
-modules = ["waybar"]
+# Starts Waybar; its look and widgets are Appearance → Bar (Waybar). Without that, Waybar's stock config.
+name = "Start Waybar"
+packages = ["waybar"]
 
 [options.filemanager]
 name = "Dolphin"
 packages = ["dolphin"]
 
 [options.lock]
-name = "Idle and lock"
+name = "Idle and lock (hypridle)"
 modules = ["hypridle"]
 
 [options.notifications]
-name = "Mako"
-modules = ["mako"]
+# Mako starts on demand (D-Bus); its look is Appearance → Notifications (Mako).
+name = "Notifications (Mako)"
+packages = ["mako"]
 
 [options.clipboard]
 name = "Clipboard history"
@@ -49,12 +51,9 @@ name = "Audio and media"
 # rtkit: lets PipeWire run with realtime priority (fewer crackles/dropouts).
 packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber", "pipewire-alsa", "rtkit"]
 
-[options.qt]
-name = "Qt styling"
-modules = ["qt"]
-
 [package_names.debian]
 xorg-xwayland = "xwayland"
+mako = "mako-notifier"
 noto-fonts-emoji = "fonts-noto-color-emoji"
 
 [package_names.fedora]

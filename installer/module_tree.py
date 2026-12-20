@@ -7,7 +7,7 @@ from catalog import module_packages, resolve, reasons, options_for
 import progress
 
 # Menu sections, from each module's `category`; others follow alphabetically.
-SECTIONS = ("Shell", "Development", "Desktop", "System")
+SECTIONS = ("Shell", "Desktop", "Appearance", "Development", "System")
 
 
 @dataclass(frozen=True)

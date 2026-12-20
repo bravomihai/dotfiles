@@ -1,4 +1,4 @@
-name = "Rofi"
+name = "Rofi launcher"
 category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["rofi"]

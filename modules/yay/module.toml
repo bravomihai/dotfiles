@@ -1,0 +1,8 @@
+name = "AUR helper (yay)"
+category = "System"
+backends = ["pacman"]
+# The prebuilt yay-bin from the AUR, built by the existing AUR flow (as you, after you review its recipe).
+# Skipped when any yay is already installed.
+
+[extra.pacman]
+aur = ["yay-bin"]

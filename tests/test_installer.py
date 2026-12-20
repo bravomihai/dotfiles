@@ -95,13 +95,14 @@ class InstallerTests(unittest.TestCase):
         data = json.loads(state.read_text())
         self.assertEqual(data["options"]["waybar"], ["network"])
         self.assertIn("hyprland", data["roots"])
-        self.assertNotIn("waybar", data["roots"])
+        # Waybar's look is its own Appearance pick in the profile, not part of Hyprland.
+        self.assertIn("waybar", data["roots"])
         self.assertIn("nvim", data["roots"])
         self.assertNotIn("networkmanager-dmenu", data["options"])
         self.cli("--profile", "desktop", "--configs-only", answers="\n\n\n\ny\n")
         prior = state.read_bytes()
         output = self.cli("--profile", "laptop", "-i", "--dry-run", "--configs-only", answers="\n\n\n\n")
-        self.assertIn("[+] waybar network ←", output)
+        self.assertIn("[x] waybar network", output)
         self.assertNotIn("[+] networkmanager-dmenu", output)
         self.assertEqual(state.read_bytes(), prior)
 
@@ -464,4 +465,41 @@ class AppRemovalTests(unittest.TestCase):
         (cfg/"extra-packages.txt").write_text("rm -rf /\n")
         with self.assertRaisesRegex(ValueError, "not a package name"):
             main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})
+
+
+class AppearanceSplitTests(unittest.TestCase):
+    def test_hyprland_starts_waybar_without_its_look(self):
+        plan = resolve(catalog(), ["hyprland"], "desktop")
+        self.assertIn("waybar", plan.packages)
+        self.assertFalse({"waybar", "mako", "qt", "hypr-look", "hypr-animations"} & set(plan.modules))
+        targets = {str(rel) for rel in plan.links}
+        self.assertIn(".config/hypr/general.lua", targets)
+        self.assertFalse({".config/hypr/appearance.lua", ".config/hypr/animations.lua"} & targets)
+
+    def test_look_modules_supply_the_optional_files(self):
+        plan = resolve(catalog(), ["hyprland", "hypr-look", "hypr-animations", "qt"], "desktop")
+        targets = {str(rel) for rel in plan.links}
+        for name in ("appearance", "animations", "qt"):
+            self.assertIn(f".config/hypr/{name}.lua", targets)
+            self.assertIn(f'"{name}"', (ROOT / "modules/hyprland/home/.config/hypr/hyprland.lua").read_text())
+
+    def test_older_selection_keeps_what_it_installed(self):
+        from main import upgrade_selection
+        old = {"version": 3, "variant": "desktop", "roots": ["hyprland", "gtk"],
+               "options": {"hyprland": ["bar", "qt"], "waybar": ["clock"], "mako": [], "qt": [], "gtk": []},
+               "others": {"laptop": {"roots": ["bash"], "options": {"bash": []}}}}
+        upgrade_selection(old)
+        self.assertEqual(old["roots"], ["hyprland", "gtk", "waybar", "mako", "qt", "hypr-look", "hypr-animations"])
+        self.assertEqual(old["options"]["hyprland"], ["bar"])
+        self.assertEqual(old["others"]["laptop"]["roots"], ["bash"])
+        before = json.dumps(old)
+        upgrade_selection(old)
+        self.assertEqual(json.dumps(old), before)
+
+    def test_pnpm_option_and_yay_module(self):
+        items = catalog()
+        self.assertFalse(items["node"]["options"]["pnpm"].get("default", True))
+        self.assertEqual(items["yay"]["backends"], ["pacman"])
+        plan = resolve(items, ["yay"], "desktop")
+        self.assertEqual(plan.extra, {("pacman", "aur"): {"yay-bin"}})
 

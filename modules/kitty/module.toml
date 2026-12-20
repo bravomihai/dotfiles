@@ -1,5 +1,5 @@
-name = "Kitty"
-category = "Shell"
+name = "Kitty terminal"
+category = "Desktop"
 variants = ["desktop", "laptop", "generic"]
 packages = ["kitty"]
 core = ["kitty"]

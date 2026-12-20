@@ -1,0 +1,3 @@
+name = "Animations (Hyprland)"
+category = "Appearance"
+variants = ["desktop", "laptop", "generic"]

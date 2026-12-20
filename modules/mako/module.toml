@@ -1,5 +1,5 @@
-name = "Notifications"
-category = "Desktop"
+name = "Notifications (Mako)"
+category = "Appearance"
 variants = ["desktop", "laptop", "generic"]
 packages = ["mako", "libnotify"]
 core = ["mako"]

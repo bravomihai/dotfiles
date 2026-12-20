@@ -1,7 +1,13 @@
-name = "Node.js and npm"
+name = "Node.js"
 category = "Development"
 packages = ["nodejs", "npm"]
 core = ["nodejs"]
+
+[options.pnpm]
+# Not packaged on Debian: the option is hidden there.
+name = "pnpm"
+packages = ["pnpm"]
+default = false
 
 [package_names.fedora]
 npm = "nodejs-npm"

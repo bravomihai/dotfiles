@@ -1,7 +1,6 @@
 local features = require("dotfiles_options")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
-if features.qt then hl.env("QT_QPA_PLATFORMTHEME", "qt6ct") end
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("swaybg -c '#000000'")
