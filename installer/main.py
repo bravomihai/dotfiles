@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import functools
 import json
 import os
@@ -527,11 +528,13 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
         # Every question comes before the first step, so a run never stops halfway.
         helper = bootstrap.review_helper(Path(tmp)) if request.helper else None
-        if sys.stdin.isatty() and (packages_pending or system or services or groups or rebuild):
+        root = packages_pending or system or services or groups or rebuild
+        if sys.stdin.isatty() and root:
             progress.sudo_keepalive()
         try:
-            apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
-                        user_units, groups, reporter, helper)
+            with progress.quiet_console() if root else contextlib.nullcontext():
+                apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
+                            user_units, groups, reporter, helper)
         except BaseException as error:
             reporter.finish(error or type(error).__name__)
             raise

@@ -1,5 +1,7 @@
 """Quiet runs: progress lines, the log, and what a failure shows."""
 import io
+import subprocess
+from unittest import mock
 from pathlib import Path
 import sys
 import tempfile
@@ -124,3 +126,46 @@ class ReporterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuietConsoleTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.printk = Path(tmp.name)/"printk"
+        self.printk.write_text("7\t4\t1\t7\n")
+
+    def run_cmd(self, argv, **kwargs):
+        self.calls.append(argv[-1])
+        return subprocess.CompletedProcess(argv, 0)
+
+    def test_lowers_and_restores_on_a_text_console(self):
+        with mock.patch.object(progress, "on_text_console", return_value=True):
+            with self.assertRaises(KeyboardInterrupt):
+                with progress.quiet_console(self.printk, self.run_cmd):
+                    raise KeyboardInterrupt
+        self.assertEqual(self.calls, ["1", "7"])
+
+    def test_leaves_terminals_alone(self):
+        with mock.patch.object(progress, "on_text_console", return_value=False):
+            with progress.quiet_console(self.printk, self.run_cmd):
+                pass
+        self.assertEqual(self.calls, [])
+
+    def test_no_restore_when_lowering_failed(self):
+        def refuse(argv, **kwargs):
+            self.calls.append(argv[-1])
+            return subprocess.CompletedProcess(argv, 1)
+        with mock.patch.object(progress, "on_text_console", return_value=True):
+            with progress.quiet_console(self.printk, refuse):
+                pass
+        self.assertEqual(self.calls, ["1"])
+
+    def test_console_detection(self):
+        with mock.patch.object(progress.os, "ttyname", return_value="/dev/tty2"):
+            self.assertTrue(progress.on_text_console())
+        with mock.patch.object(progress.os, "ttyname", return_value="/dev/pts/3"):
+            self.assertFalse(progress.on_text_console())
+        with mock.patch.object(progress.os, "ttyname", side_effect=OSError):
+            self.assertFalse(progress.on_text_console())

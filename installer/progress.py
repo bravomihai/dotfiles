@@ -276,3 +276,32 @@ def sudo_keepalive():
             time.sleep(60)
             subprocess.run(["sudo", "-n", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     threading.Thread(target=refresh, daemon=True).start()
+
+
+def on_text_console(fd=1):
+    """Whether output goes to a Linux console (screen or serial line), which the kernel also prints to."""
+    try:
+        name = os.ttyname(fd)
+    except OSError:
+        return False
+    return re.fullmatch(r"/dev/(tty\d+|ttyS\d+|console)", name) is not None
+
+
+@contextmanager
+def quiet_console(printk=Path("/proc/sys/kernel/printk"), run=subprocess.run):
+    """Keep kernel messages off the text console while the steps run, then restore the level.
+    Package scripts load modules and restart services, and the kernel writes those lines straight
+    onto the screen, past any redirect. They still reach the kernel log (journalctl -k)."""
+    try:
+        level = printk.read_text().split()[0]
+    except (OSError, IndexError):
+        level = None
+    quiet = None
+    if level and int(level) > 1 and on_text_console():
+        quiet = run(["sudo", "-n", "dmesg", "-n", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        if quiet is not None and quiet.returncode == 0:
+            run(["sudo", "-n", "dmesg", "-n", level], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
