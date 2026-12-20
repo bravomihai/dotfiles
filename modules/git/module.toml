@@ -1,4 +1,5 @@
-name = "Git with private local identity"
+name = "Git"
+# Identity and signing stay in your private ~/.gitconfig.local (--check mentions it when missing).
 category = "Shell"
 packages = ["git"]
 local_files = [".gitconfig.local"]
