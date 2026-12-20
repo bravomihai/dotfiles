@@ -48,6 +48,10 @@ rsync -a --exclude .git -e "ssh -q -i $work/key -p 2222 -o StrictHostKeyChecking
 ssh_vm 'command -v python3 >/dev/null || { command -v pacman >/dev/null && sudo pacman -Sy --noconfirm python; }'
 # Line-mode prompts: top-level modules, nvim features, then the final confirmation.
 ssh_vm 'cd dotfiles && printf "\n\ny\n" | DOTFILES_HOST=vm DOTFILES_ASSUME_YES=1 ./install.sh'
+# Reboot like a person would after an install (new kernel, new groups), then wait for SSH.
+ssh_vm 'sudo systemctl reboot' || true
+sleep 15
+for _ in $(seq 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
 # Services the plan enabled must be running, and the plan must have converged.
 ssh_vm 'for unit in docker.service dotfiles-firewall.service; do systemctl is-active --quiet "$unit" ||
         { echo "inactive: $unit"; exit 1; }; done; systemctl --user is-active --quiet dotfiles-sync.timer'
