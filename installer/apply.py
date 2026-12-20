@@ -171,10 +171,22 @@ def deploy_system(files, services):
         run("sudo", "systemctl", "enable", "--now", *sorted(services))
 
 
-def inactive(services):
+def inactive(services, user=False):
+    """Units not yet enabled and running. Without systemd (containers) everything counts."""
+    if not shutil.which("systemctl"):
+        return set(services)
+    scope = ["--user"] if user else []
     def ok(action, name):
-        return subprocess.run(["systemctl", action, "--quiet", name]).returncode == 0
+        return subprocess.run(["systemctl", *scope, action, "--quiet", name],
+                              stderr=subprocess.DEVNULL).returncode == 0
     return {s for s in services if not ok("is-enabled", s) or not ok("is-active", s)}
+
+
+def enable_user(units):
+    """User units run as you, so no sudo."""
+    if units:
+        run("systemctl", "--user", "daemon-reload")
+        run("systemctl", "--user", "enable", "--now", *sorted(units))
 
 
 def missing_groups(groups, user=None):

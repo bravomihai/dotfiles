@@ -31,7 +31,8 @@ class ServerPlanTests(unittest.TestCase):
         for path in ("etc/ssh/sshd_config.d/10-dotfiles.conf", "etc/dotfiles/nftables.conf",
                      "etc/systemd/journald.conf.d/10-dotfiles.conf"):
             self.assertIn(path, targets)
-        self.assertEqual(plan.requires, {".ssh/authorized_keys": "ssh-hardening"})
+        self.assertEqual(plan.requires, {".ssh/authorized_keys": "ssh-hardening",
+                                         ".config/dotfiles/ntfy": "autosync-poke"})
 
     def test_ssh_lockout_guard(self):
         with tempfile.TemporaryDirectory() as tmp:

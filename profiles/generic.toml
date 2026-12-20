@@ -1,2 +1,2 @@
 variant = "generic"
-modules = ["bash", "git", "nvim", "hyprland", "gtk", "paccache"]
+modules = ["bash", "git", "nvim", "hyprland", "gtk", "paccache", "autosync"]

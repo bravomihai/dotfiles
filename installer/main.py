@@ -17,7 +17,7 @@ import menu
 import preferences
 import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
-from apply import (changes, deploy_home, deploy_system, detach, guard, inactive, join_groups,
+from apply import (changes, deploy_home, deploy_system, detach, enable_user, guard, inactive, join_groups,
                    missing_groups, reload_running, state_dir, unmet,
                    link_matches, output, present, system_changes)
 
@@ -272,13 +272,14 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     conflicts = [r for r in todo if present(home/r)]
     desktop = preferences.changes(plan.gsettings)
     request = bootstrap.Packages(set(), set(), False, False)
-    system, services, groups, blocked = {}, set(), set(), {}
+    system, services, groups, blocked, user_units = {}, set(), set(), {}, set()
     if not args.configs_only:
         request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
         system = system_changes(plan)
         services = inactive(plan.services)
+        user_units = inactive(plan.user_services, user=True)
         groups = missing_groups(plan.groups)
-        blocked = unmet(plan.requires, home) if system else {}
+        blocked = unmet(plan.requires, home)
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
@@ -292,6 +293,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("  backup + replace" if rel in conflicts else "  create", rel)
     report("System files:", *system)
     report("Enable/start:", *sorted(services))
+    if user_units:
+        report("Enable/start (user):", *sorted(user_units))
     if groups:
         report("Join groups (log out and back in after):", *sorted(groups))
     if system and plan.reload:
@@ -301,7 +304,12 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if "openrgb" in plan.modules and not args.configs_only:
         report("OpenRGB: boot activation and private RGB data remain manual. See README.")
     packages_pending = request.pending
-    pending = bool(packages_pending or system or services or todo or desktop or groups)
+    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units)
+    if args.check:
+        # Hint only: hand-written local files are optional and never change the exit code.
+        for rel, module in sorted(plan.local_files.items()):
+            if not (home / rel).exists():
+                report(f"Note: optional ~/{rel} ({module}) not found")
     print(*summary, sep="\n")
     if not pending:
         if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
@@ -311,7 +319,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         return
     if args.diff:
         ask = drift.prompt if sys.stdin.isatty() and sys.stdout.isatty() else None
-        return drift.run(plan, home, system, ask) or (1 if packages_pending or services or groups else 0)
+        return drift.run(plan, home, system, ask) or (1 if packages_pending or services or groups or user_units else 0)
     if args.check:
         return 1
     if args.dry_run:
@@ -320,7 +328,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         raise ValueError("Run as your regular user")
     if blocked:
         raise ValueError("Unmet requirements. Nothing was changed.")
-    if interactive or conflicts or system or services or packages_pending or groups:
+    if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
     if packages_pending:
@@ -328,6 +336,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     preferences.apply(desktop)
     deploy_home(plan, home)
     deploy_system(system, services)
+    enable_user(user_units)
     if system:
         reload_running(plan.reload)
     join_groups(groups)

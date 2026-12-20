@@ -1,3 +1,4 @@
 name = "Bash"
 category = "Shell"
 packages = ["bash"]
+local_files = [".config/bash/local.sh"]

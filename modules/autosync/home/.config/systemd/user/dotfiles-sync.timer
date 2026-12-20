@@ -1,0 +1,12 @@
+# Managed by ~/dotfiles (autosync). Shortly after boot, then hourly; Persistent catches up after suspend.
+[Unit]
+Description=dotfiles: periodic pull
+
+[Timer]
+OnBootSec=2min
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

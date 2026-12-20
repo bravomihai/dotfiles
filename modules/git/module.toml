@@ -1,3 +1,4 @@
 name = "Git with private local identity"
 category = "Shell"
 packages = ["git"]
+local_files = [".gitconfig.local"]

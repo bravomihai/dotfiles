@@ -1,0 +1,8 @@
+# Managed by ~/dotfiles (autosync). Fetches, and fast-forwards only clean, signed updates.
+[Unit]
+Description=dotfiles: pull and sync user settings
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 -IB %h/dotfiles/installer/autosync.py

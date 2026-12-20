@@ -107,7 +107,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_restore_profile_roots_even_without_file_changes(self):
         self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
-        self.cli("--profile", "laptop", "--configs-only", answers="2\n\n\n\n\ny\n")
+        self.cli("--profile", "laptop", "--configs-only", answers="4\n\n\n\n\ny\n")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
         self.assertNotIn("bash", data["roots"])

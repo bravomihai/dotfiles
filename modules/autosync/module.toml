@@ -1,0 +1,10 @@
+name = "Auto-sync: pull signed commits and run --sync"
+category = "System"
+packages = ["git", "python"]
+user_services = ["dotfiles-sync.timer"]
+
+[package_names.debian]
+python = "python3"
+
+[package_names.fedora]
+python = "python3"
