@@ -15,7 +15,8 @@ import catalog as catalog_module
 import menu
 import preferences
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
-from apply import (changes, deploy_home, deploy_system, detach, guard, inactive,
+from apply import (changes, deploy_home, deploy_system, detach, guard, inactive, join_groups,
+                   missing_groups, reload_running, unmet,
                    link_matches, output, present, system_changes)
 
 
@@ -231,11 +232,13 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     conflicts = [r for r in todo if present(home/r)]
     desktop = preferences.changes(plan.gsettings)
     request = bootstrap.Packages(set(), set(), False, False)
-    system, services = {}, set()
+    system, services, groups, blocked = {}, set(), set(), {}
     if not args.configs_only:
         request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
         system = system_changes(plan)
         services = inactive(plan.services)
+        groups = missing_groups(plan.groups)
+        blocked = unmet(plan.requires, home) if system else {}
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
     if args.configs_only:
@@ -249,10 +252,16 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("  backup + replace" if rel in conflicts else "  create", rel)
     report("System files:", *system)
     report("Enable/start:", *sorted(services))
+    if groups:
+        report("Join groups (log out and back in after):", *sorted(groups))
+    if system and plan.reload:
+        report("Reload if running:", *sorted(plan.reload))
+    for rel, module in sorted(blocked.items()):
+        report(f"Blocked: {module} needs a non-empty ~/{rel} first")
     if "openrgb" in plan.modules and not args.configs_only:
         report("OpenRGB: boot activation and private RGB data remain manual. See README.")
     packages_pending = request.pending
-    pending = bool(packages_pending or system or services or todo or desktop)
+    pending = bool(packages_pending or system or services or todo or desktop or groups)
     print(*summary, sep="\n")
     if not pending:
         if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
@@ -266,7 +275,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         return
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
-    if interactive or conflicts or system or services or packages_pending:
+    if blocked:
+        raise ValueError("Unmet requirements. Nothing was changed.")
+    if interactive or conflicts or system or services or packages_pending or groups:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
     if packages_pending:
@@ -274,6 +285,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     preferences.apply(desktop)
     deploy_home(plan, home)
     deploy_system(system, services)
+    if system:
+        reload_running(plan.reload)
+    join_groups(groups)
     if services and inactive(services):
         raise ValueError("Check systemd service status")
     save_selection()

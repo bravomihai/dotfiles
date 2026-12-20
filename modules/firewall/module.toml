@@ -1,0 +1,5 @@
+name = "Firewall (nftables): SSH and Tailscale only"
+category = "System"
+packages = ["nftables"]
+services = ["dotfiles-firewall.service"]
+reload = ["dotfiles-firewall.service"]

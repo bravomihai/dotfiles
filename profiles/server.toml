@@ -1,2 +1,4 @@
 variant = "server"
-modules = ["bash", "git", "nvim"]
+# Modules a distro can't run (e.g. unattended-upgrades off apt) drop out with a note.
+modules = ["bash", "git", "nvim", "docker", "ssh-hardening", "firewall", "tailscale", "journald",
+           "unattended-upgrades", "dnf-automatic"]

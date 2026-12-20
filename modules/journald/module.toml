@@ -1,0 +1,4 @@
+name = "Journal size cap"
+category = "System"
+packages = []
+reload = ["systemd-journald.service"]

@@ -1,3 +1,11 @@
-name = "Docker tools"
+name = "Docker"
 category = "Development"
 packages = ["docker", "docker-compose"]
+services = ["docker.service"]
+groups = ["docker"]
+
+[package_names.debian]
+docker = "docker.io"
+
+[package_names.fedora]
+docker = "moby-engine"

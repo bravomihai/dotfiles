@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
-LISTS = {"packages", "dependencies", "services", "variants", "arch", "backends"}
+LISTS = {"packages", "dependencies", "services", "variants", "arch", "backends", "groups", "reload", "requires"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
@@ -52,7 +52,8 @@ def read(path, allowed):
         if key not in allowed:
             raise ValueError(f"{path}: unknown key {key}")
         if key in LISTS | {"modules"}:
-            pattern = PACKAGE if key in {"packages", "services"} else NAME
+            pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE,
+                       "requires": r"(?!.*\.\.)[.a-zA-Z0-9_][.a-zA-Z0-9_/-]*"}.get(key, NAME)
             if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
                 raise ValueError(f"{path}: invalid {key}")
     return data
@@ -148,6 +149,10 @@ class Plan:
     # distro ID or backend -> {common name: distro name, or False for "not packaged"}
     package_names: dict = field(default_factory=dict)
     services: set = field(default_factory=set)
+    # Groups the user joins, units reloaded after /etc changes, home files that must exist first.
+    groups: set = field(default_factory=set)
+    reload: set = field(default_factory=set)
+    requires: dict = field(default_factory=dict)
     links: dict = field(default_factory=dict)
     gsettings: dict = field(default_factory=dict)
     generated: dict = field(default_factory=dict)
@@ -179,6 +184,8 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         for key, table in spec.get("package_names", {}).items():
             plan.package_names.setdefault(key, {}).update(table)
         plan.services.update(spec.get("services", []))
+        plan.groups.update(spec.get("groups", []))
+        plan.reload.update(spec.get("reload", []))
 
     def require(parent, child, option=None):
         plan.required_by.setdefault(child, {}).setdefault(parent, set()).add(option)
@@ -218,6 +225,8 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
         collect(item)
+        for rel in item.get("requires", []):
+            plan.requires.setdefault(rel, key)
         if (extra / "variant.toml").exists():
             override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
             package_tables(extra / "variant.toml", override)

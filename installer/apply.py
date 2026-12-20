@@ -1,5 +1,7 @@
 """Plan changes, back up individual files and apply Stow packages."""
+import grp
 import os
+import pwd
 import shutil
 import subprocess
 import tempfile
@@ -139,3 +141,38 @@ def inactive(services):
     def ok(action, name):
         return subprocess.run(["systemctl", action, "--quiet", name]).returncode == 0
     return {s for s in services if not ok("is-enabled", s) or not ok("is-active", s)}
+
+
+def missing_groups(groups, user=None):
+    """Groups the user isn't in yet. A group that doesn't exist yet counts as missing."""
+    user = user or pwd.getpwuid(os.getuid()).pw_name
+    primary = pwd.getpwnam(user).pw_gid
+    result = set()
+    for name in groups:
+        try:
+            entry = grp.getgrnam(name)
+        except KeyError:
+            result.add(name)
+            continue
+        if user not in entry.gr_mem and entry.gr_gid != primary:
+            result.add(name)
+    return result
+
+
+def join_groups(groups, user=None):
+    user = user or pwd.getpwuid(os.getuid()).pw_name
+    for name in sorted(groups):
+        run("sudo", "usermod", "-aG", name, user)
+
+
+def unmet(requires, home):
+    """Home files a module needs before its system files are safe to apply."""
+    return {rel: module for rel, module in requires.items()
+            if not (home / rel).is_file() or not (home / rel).stat().st_size}
+
+
+def reload_running(units):
+    """Apply new /etc config to units that are already running; leave stopped ones alone."""
+    for unit in sorted(units):
+        if subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode == 0:
+            run("sudo", "systemctl", "reload-or-restart", unit)

@@ -1,0 +1,5 @@
+name = "Automatic security updates (apt)"
+category = "System"
+backends = ["apt"]
+packages = ["unattended-upgrades"]
+services = ["apt-daily-upgrade.timer"]

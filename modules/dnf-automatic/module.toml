@@ -1,0 +1,8 @@
+name = "Automatic updates (dnf)"
+category = "System"
+backends = ["dnf"]
+packages = ["dnf-automatic"]
+services = ["dnf-automatic.timer"]
+
+[package_names.fedora]
+dnf-automatic = "dnf5-plugin-automatic"
