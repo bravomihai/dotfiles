@@ -1,8 +1,7 @@
-"""How a run looks while it applies: one line per step, or everything (-v).
+"""How a run looks while it applies: one line per step, everything else in a log.
 
-Quiet mode (the default in a terminal) shows a spinner or a bar per step and
-sends command output to a log file. Verbose mode, and any run whose output
-isn't a terminal (CI, pipes, timers), prints commands' output as before.
+Each step shows a spinner or a bar (a plain line when the output isn't a
+terminal); every command's output goes to $XDG_STATE_HOME/dotfiles/logs.
 """
 from collections import deque
 from contextlib import contextmanager
@@ -26,9 +25,11 @@ class StepFailed(ValueError):
 
 
 class Reporter:
-    def __init__(self, verbose=True, log=None, stream=None):
-        self.verbose = verbose
+    def __init__(self, log=None, stream=None, capture=True):
+        # capture=False only for the unconfigured default: commands outside an apply run print as usual.
+        self.capture = capture
         self.stream = stream or sys.stdout
+        self.live = self.stream.isatty()
         self.log_path = log
         self.log = None
         self.notes = []
@@ -39,12 +40,12 @@ class Reporter:
 
     # -- messages ---------------------------------------------------------
     def say(self, text):
-        """Something the person should see once: printed now, or after the steps in quiet mode."""
+        """Something the person should see once, printed after the steps."""
         self._write_log(text)
-        if self.verbose:
-            print(text, file=self.stream, flush=True)
-        else:
+        if self.capture:
             self.notes.append(text)
+        else:
+            print(text, file=self.stream, flush=True)
 
     def finish(self, error=None):
         self._write_log(f"Result: failed: {error}" if error else "Result: ok")
@@ -54,7 +55,8 @@ class Reporter:
         if self.log:
             self.log.close()
             self.log = None
-            print(f"Log: {self.log_path}", file=self.stream)
+            if error:
+                print(f"Full log: {self.log_path}", file=self.stream)
 
     def _write_log(self, text):
         if self.log_path is None:
@@ -68,17 +70,13 @@ class Reporter:
     # -- steps ------------------------------------------------------------
     @contextmanager
     def stage(self, title):
-        if self.verbose:
-            self._write_log(f"==> {title}")
-            print(f"==> {title}", file=self.stream, flush=True)
-            yield Step(self, title)
-            return
         step = Step(self, title)
         self.step = step
         self._write_log(f"==> {title}")
         self._stop.clear()
-        self._thread = threading.Thread(target=self._spin, daemon=True)
-        self._thread.start()
+        self._thread = threading.Thread(target=self._spin, daemon=True) if self.live else None
+        if self._thread:
+            self._thread.start()
         try:
             yield step
         except BaseException:
@@ -88,12 +86,14 @@ class Reporter:
 
     def _end(self, step, ok):
         self._stop.set()
-        self._thread.join()
+        if self._thread:
+            self._thread.join()
         self.step = None
         mark = "✓" if ok else "✗"
         line = f" {mark} {step.title:<16} {step.summary()}".rstrip()
+        clear = "\r\x1b[2K" if self.live else ""
         with self._lock:
-            print(f"\r\x1b[2K{line}  {_elapsed(time.monotonic() - step.started)}", file=self.stream, flush=True)
+            print(f"{clear}{line}  {_elapsed(time.monotonic() - step.started)}", file=self.stream, flush=True)
 
     def _spin(self):
         frame = 0
@@ -110,13 +110,10 @@ class Reporter:
 
     # -- commands ---------------------------------------------------------
     def run(self, args, parse=None, **kwargs):
-        self._write_log("$ " + " ".join(map(str, args)))
-        if self.verbose:
-            # The terminal keeps the tool's own output and prompts; the log records what ran and how it ended.
-            result = subprocess.run(args, **kwargs)
-            self._write_log(f"exit {result.returncode}")
-            result.check_returncode()
+        if not self.capture:
+            subprocess.run(args, check=True, **kwargs)
             return
+        self._write_log("$ " + " ".join(map(str, args)))
         tail = deque(maxlen=TAIL)
         env = dict(kwargs.pop("env", None) or os.environ, DEBIAN_FRONTEND="noninteractive")
         with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -128,9 +125,10 @@ class Reporter:
                 tail.append(line)
                 if parse and self.step:
                     parse(self.step, line)
+        self._write_log(f"exit {proc.returncode}")
         if proc.returncode:
             with self._lock:
-                self.stream.write("\r\x1b[2K")
+                self.stream.write("\r\x1b[2K" if self.live else "")
                 for line in tail:
                     print(f"   │ {line}", file=self.stream)
                 self.stream.flush()
@@ -229,10 +227,10 @@ def parse_lines(step, line):
 
 
 # -- the process-wide reporter ---------------------------------------------
-current = Reporter()
+current = Reporter(capture=False)
 
 
-def configure(verbose, state=None, plan=()):
+def configure(state=None, plan=()):
     """Set up this run's reporter and its log under <state>/logs (latest.log points at it).
 
     The log starts with the command and the full plan, so a person or an agent
@@ -247,11 +245,9 @@ def configure(verbose, state=None, plan=()):
         if logs.is_dir():
             for old in sorted(logs.glob("install-*.log"))[:-KEEP_LOGS + 1]:
                 old.unlink()
-    current = Reporter(verbose, log)
+    current = Reporter(log)
     if log is not None:
         current._write_log(f"# {datetime.now().isoformat(timespec='seconds')} {' '.join(sys.argv)}")
-        current._write_log("# mode: " + ("verbose (tool output went to the terminal; commands and exit codes are here)"
-                                         if verbose else "quiet (all tool output is here)"))
         for line in plan:
             current._write_log(line)
         latest = log.parent / "latest.log"

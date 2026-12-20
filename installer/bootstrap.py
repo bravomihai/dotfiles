@@ -26,7 +26,7 @@ class Backend:
     installed_cmd: tuple
     index_cmd: tuple
     install_cmd: tuple
-    # Answer the package manager's own prompt; only for unattended test VMs (DOTFILES_ASSUME_YES=1).
+    # Answers the package manager's own prompt: you already confirmed this exact list.
     yes_flag: str = ""
     # os-release ID, then ID_LIKE entries, then the backend name: lookup order for name maps.
     keys: tuple = ()
@@ -62,10 +62,8 @@ class Backend:
     def install(self, packages):
         if not packages:
             return
-        quiet = not progress.current.verbose
-        # A quiet run already asked: you confirmed this exact package list.
-        flags = [self.yes_flag] if quiet or os.environ.get("DOTFILES_ASSUME_YES") == "1" else []
-        if quiet and self.name == "apt":
+        flags = [self.yes_flag]
+        if self.name == "apt":
             flags += ["-o", "APT::Status-Fd=1"]
         parse = {"pacman": progress.parse_pacman, "apt": progress.parse_apt, "dnf": progress.parse_dnf}.get(self.name, progress.parse_lines)
         run(*self.install_cmd, *flags, *sorted(packages), parse=parse)
@@ -222,14 +220,13 @@ def build_helper(source=None):
         with tempfile.TemporaryDirectory(prefix="dotfiles-yay-") as tmp:
             build_helper(review_helper(tmp))
         return
-    flags = [] if progress.current.verbose else ["--noconfirm"]
+    flags = ["--noconfirm"]
     run("makepkg", "-si", *flags, cwd=source, parse=progress.parse_lines)
 
 
 def install_aur(names):
-    # Quiet runs listed these in the plan you confirmed; -v keeps yay's own review menus.
-    flags = [] if progress.current.verbose else [
-        "--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None"]
+    # These were listed in the plan you confirmed, so yay's review menus are skipped.
+    flags = ["--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None"]
     run("yay", "-S", "--needed", *flags, *sorted(names), parse=progress.parse_lines)
 
 

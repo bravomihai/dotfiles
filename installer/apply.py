@@ -15,7 +15,7 @@ import progress
 
 
 def run(*args, parse=None, **kwargs):
-    """Run a command; in a quiet run its output goes to the log and parse() feeds the progress line."""
+    """Run a command; during an apply its output goes to the log and parse() feeds the progress line."""
     progress.current.run(args, parse, **kwargs)
 
 

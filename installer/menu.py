@@ -235,13 +235,10 @@ def _display(*args):
         raise ValueError(f"Unable to initialize terminal ({exc}). Check TERM and terminfo.") from exc
 
 
-def confirm(can_back, offer_verbose=False):
-    """True to apply, False to stop; "v" (also true) to apply with full output."""
-    choices = "y/N, v = yes with full output" if offer_verbose else "y/N"
+def confirm(can_back):
     if not terminal():
-        answer = input(f"Apply this plan? [{choices}] ").strip().lower()
-        return "v" if offer_verbose and answer == "v" else answer == "y"
-    prompt = f"Apply this plan? [{choices}, Esc back, q quit] " if can_back else f"Apply this plan? [{choices}] "
+        return input("Apply this plan? [y/N] ").strip().lower() == "y"
+    prompt = "Apply this plan? [y/N, Esc back, q quit] " if can_back else "Apply this plan? [y/N] "
     fd = sys.stdin.fileno()
     before = termios.tcgetattr(fd)
     try:
@@ -253,8 +250,6 @@ def confirm(can_back, offer_verbose=False):
         print()
     if can_back and key == b"\x1b":
         raise Back
-    if offer_verbose and key.lower() == b"v":
-        return "v"
     return key.lower() == b"y"
 
 

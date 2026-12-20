@@ -69,9 +69,13 @@ In a terminal the plan is a short summary, every question comes first (the plan,
  ⠹ System files      1 services
 ```
 
-Every run that applies something writes `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The log starts with the command and the full plan, then each step, the commands it ran, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal. In a quiet run the package manager's output is in there too; in a verbose run it stays on screen. If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus.
+Every run that applies something writes everything to `~/.local/state/dotfiles/logs/install-<time>.log`, and `latest.log` next to it points at the newest one (the last 20 runs are kept). The run ends with `Done. Full log: <path>`. The log starts with the command and the full plan (every file and package), then each step with the commands it ran, all their output, their exit codes and the result, so you (or an agent) can read what happened without scrolling the terminal:
 
-`-v` (`--verbose`) shows the full plan and all output, with every prompt where the tools put it. You can also pick it at the confirmation: `v` applies with full output. Runs whose output isn't a terminal (pipes, CI, the auto-sync timer) are always verbose.
+```bash
+less ~/.local/state/dotfiles/logs/latest.log
+```
+
+If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus. `--dry-run` and `--check` still print the full plan, since nothing runs.
 
 ## Sync after pulling changes
 

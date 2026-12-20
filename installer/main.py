@@ -70,8 +70,6 @@ def main():
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
     parser.add_argument("--list", action="store_true", help="list modules, or earlier runs with --restore")
-    parser.add_argument("-v", "--verbose", action="store_true",
-                        help="full plan and package manager output (default when not in a terminal)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--restore", nargs="?", const="latest", metavar="RUN",
                       help="undo the home changes of an earlier run (default: the latest)")
@@ -311,8 +309,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             remember(home, roots, plan, previous, profile, preferences)
 
     summary = notes + [f"Variant: {variant}"]
-    # In a terminal the plan is short and the run shows progress; -v (or a pipe) keeps every line.
-    quiet = not args.verbose and sys.stdout.isatty()
+    # Applying in a terminal shows a short plan; the full one goes to the log. Previews and pipes get it all.
+    short = sys.stdout.isatty() and not (args.dry_run or args.check)
     brief = list(notes)
     if backend is None and not args.configs_only:
         summary.append("No supported package manager found. User settings only.")
@@ -425,8 +423,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         for rel, module in sorted(plan.local_files.items()):
             if not (home / rel).exists():
                 report(f"Note: optional ~/{rel} ({module}) not found", keep=True)
-    if quiet:
-        print(*brief, "(-v shows every file and package)", sep="\n")
+    if short:
+        print(*brief, sep="\n")
     else:
         print(*summary, sep="\n")
     if not pending:
@@ -447,18 +445,13 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if blocked:
         raise ValueError("Unmet requirements. Nothing was changed.")
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
-        answer = menu.confirm(bool(nav.index), offer_verbose=quiet)
-        if not answer:
+        if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
-        if answer == "v":
-            # The full plan you skipped, then the run with every line of output.
-            quiet = False
-            print(*summary, sep="\n")
-    reporter = progress.configure(not quiet, state_dir(home), summary)
+    reporter = progress.configure(state_dir(home), summary)
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
-        # Every question comes before the first step, so a quiet run never stops halfway.
-        helper = bootstrap.review_helper(Path(tmp)) if quiet and request.helper else None
-        if quiet and (packages_pending or system or services or groups or rebuild):
+        # Every question comes before the first step, so a run never stops halfway.
+        helper = bootstrap.review_helper(Path(tmp)) if request.helper else None
+        if sys.stdin.isatty() and (packages_pending or system or services or groups or rebuild):
             progress.sudo_keepalive()
         try:
             apply_steps(plan, home, request, backend, desktop, system, services, rebuild and image_tool,
@@ -473,12 +466,12 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
               "then run ./install.sh --check")
     save_selection()
-    print("Done. No session reload requested.")
+    print(f"Done. Full log: {reporter.log_path}")
 
 
 def apply_steps(plan, home, request, backend, desktop, system, services, image_tool,
                 user_units, groups, reporter, helper=None):
-    """The apply phase, one titled step each; quiet runs show them as progress lines."""
+    """The apply phase, one titled step each, shown as progress lines."""
     if request.official:
         with reporter.stage("Packages") as step:
             step.count(0, len(request.official))

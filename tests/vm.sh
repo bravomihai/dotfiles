@@ -47,7 +47,8 @@ rsync -a --exclude .git -e "ssh -q -i $work/key -p 2222 -o StrictHostKeyChecking
 # The launcher installs nothing itself, so bring Python first, as the README tells a human to.
 ssh_vm 'command -v python3 >/dev/null || { command -v pacman >/dev/null && sudo pacman -Sy --noconfirm python; }'
 # Line-mode prompts: top-level modules, nvim features, then the final confirmation.
-ssh_vm 'cd dotfiles && printf "\n\ny\n" | DOTFILES_HOST=vm DOTFILES_ASSUME_YES=1 ./install.sh'
+ssh_vm 'cd dotfiles && printf "\n\ny\n" | DOTFILES_HOST=vm ./install.sh' ||
+    { ssh_vm 'tail -n 80 ~/.local/state/dotfiles/logs/latest.log'; exit 1; }
 # Reboot like a person would after an install (new kernel, new groups), then wait for SSH.
 ssh_vm 'sudo systemctl reboot' || true
 sleep 15

@@ -47,7 +47,7 @@ class ReporterTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.log = Path(tmp.name) / "logs/install.log"
         self.out = io.StringIO()
-        self.reporter = progress.Reporter(verbose=False, log=self.log, stream=self.out)
+        self.reporter = progress.Reporter(log=self.log, stream=self.out)
         self.addCleanup(self.reporter.finish)
 
     def test_output_goes_to_the_log(self):
@@ -59,7 +59,7 @@ class ReporterTests(unittest.TestCase):
         self.assertNotIn("noisy", screen)
         self.assertIn("✓ Home files", screen)
         self.assertIn("Backup: somewhere", screen)
-        self.assertIn(f"Log: {self.log}", screen)
+        self.assertNotIn("Full log", screen)
         self.assertIn("more noise", self.log.read_text())
 
     def test_failure_shows_the_tail_and_names_the_log(self):
@@ -72,6 +72,8 @@ class ReporterTests(unittest.TestCase):
         self.assertNotIn("│ 10\n", screen)
         self.assertIn("exited 100", str(caught.exception))
         self.assertIn(str(self.log), str(caught.exception))
+        self.reporter.finish("boom")
+        self.assertIn(f"Full log: {self.log}", self.out.getvalue())
 
     def test_commands_never_wait_for_input(self):
         with self.reporter.stage("Packages"):
@@ -79,16 +81,15 @@ class ReporterTests(unittest.TestCase):
         self.reporter.finish()
         self.assertIn("got:", self.log.read_text())
 
-    def test_verbose_prints_everything(self):
-        reporter = progress.Reporter(verbose=True, stream=self.out)
-        with reporter.stage("Packages"):
-            reporter.say("Backup: x")
-        self.assertIn("==> Packages", self.out.getvalue())
+    def test_outside_an_apply_commands_print_as_usual(self):
+        reporter = progress.Reporter(stream=self.out, capture=False)
+        reporter.say("Backup: x")
         self.assertIn("Backup: x", self.out.getvalue())
+        self.assertFalse(self.log.exists())
 
     def test_every_run_logs_plan_and_points_latest_at_it(self):
-        for verbose in (True, False):
-            reporter = progress.configure(verbose, self.log.parent.parent, ["Variant: desktop", "Packages: 3"])
+        for _ in range(2):
+            reporter = progress.configure(self.log.parent.parent, ["Variant: desktop", "Packages: 3"])
             reporter.stream = self.out
             with reporter.stage("Packages"):
                 reporter.run(["sh", "-c", "exit 0"])
@@ -97,17 +98,18 @@ class ReporterTests(unittest.TestCase):
             self.assertIn("Variant: desktop", latest)
             self.assertIn("==> Packages", latest)
             self.assertIn("Result: ok", latest)
-            self.assertIn("verbose" if verbose else "quiet", latest)
-        progress.configure(True)
+            self.assertIn("exit 0", latest)
+        self.assertEqual(len(list(self.log.parent.glob("install-*.log"))), 2)
+        progress.current = progress.Reporter(capture=False)
 
     def test_old_logs_are_pruned(self):
         logs = self.log.parent
         logs.mkdir(parents=True)
         for n in range(30):
             (logs / f"install-2026010{n:02d}.log").touch()
-        progress.configure(False, logs.parent)
+        progress.configure(logs.parent).finish()
         self.assertEqual(len(list(logs.glob("install-*.log"))), progress.KEEP_LOGS)
-        progress.configure(True)
+        progress.current = progress.Reporter(capture=False)
 
 
 if __name__ == "__main__":

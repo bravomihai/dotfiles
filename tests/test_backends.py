@@ -81,16 +81,15 @@ class PackagesTests(unittest.TestCase):
     def test_install_uses_the_backend(self, run):
         dnf = bootstrap.detect({"ID": "fedora"})
         bootstrap.install(bootstrap.Packages({"git", "bash"}, set(), False, False), dnf)
-        self.assertEqual(run.call_args.args, ("sudo", "dnf", "install", "bash", "git"))
+        self.assertEqual(run.call_args.args, ("sudo", "dnf", "install", "-y", "bash", "git"))
         run.reset_mock()
-        with patch.dict("os.environ", {"DOTFILES_ASSUME_YES": "1"}):
-            bootstrap.detect({"ID": "arch"}).install({"git"})
+        bootstrap.detect({"ID": "arch"}).install({"git"})
         self.assertEqual(run.call_args.args, ("sudo", "pacman", "-Syu", "--needed", "--noconfirm", "git"))
 
     @patch("bootstrap.run")
-    def test_quiet_run_answers_yes_and_streams_progress(self, run):
+    def test_answers_yes_and_streams_progress(self, run):
         import progress
-        with patch.object(progress, "current", progress.Reporter(verbose=False)):
+        if True:
             bootstrap.detect({"ID": "debian"}).install({"git"})
             self.assertEqual(run.call_args.args, ("sudo", "apt-get", "install", "-y", "-o", "APT::Status-Fd=1", "git"))
             self.assertIs(run.call_args.kwargs["parse"], progress.parse_apt)

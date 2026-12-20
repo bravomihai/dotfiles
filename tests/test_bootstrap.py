@@ -39,8 +39,9 @@ class BootstrapTests(unittest.TestCase):
             bootstrap.install(request, self.pacman)
         calls = [c.args for c in run.call_args_list]
         self.assertEqual(calls[0][:4], ("sudo", "pacman", "-Syu", "--needed"))
-        self.assertIn(("makepkg", "-si"), calls)
-        self.assertEqual(calls[-1], ("yay", "-S", "--needed", "1password", "brave-bin"))
+        self.assertIn(("makepkg", "-si", "--noconfirm"), calls)
+        self.assertEqual(calls[-1][:3], ("yay", "-S", "--needed"))
+        self.assertEqual(calls[-1][-2:], ("1password", "brave-bin"))
         self.assertEqual(sum("clone" in c.args[0] for c in fetch.call_args_list), 1)
         which.return_value = "/usr/bin/yay"
         self.assertFalse(self.packages(self.aur_plan("brave-bin"), set()).build_yay)

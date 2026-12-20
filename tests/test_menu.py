@@ -91,7 +91,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
 
     def test_feature_choice_reaches_dry_run(self):
-        self.launch("nvim", "-i", "-v")
+        self.launch("nvim", "-i")
         self.until(b"Space toggle")
         os.write(self.master, b"ljn\x1b[B \r")
         output = self.until(b"[x] nvim typescript")
@@ -124,7 +124,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.proc.wait(3), 1)
 
     def test_feature_tree_live(self):
-        self.launch("hyprland", "-i", "-v")
+        self.launch("hyprland", "-i")
         self.until(b"Space toggle")
         os.write(self.master, b"ljnjj ")
         self.until(b"[ ] Rofi")
@@ -145,25 +145,12 @@ class TerminalTests(unittest.TestCase):
 
     def test_quiet_plan_and_progress(self):
         self.launch("bash", preview=False)
-        output = self.until(b"Done.")
+        output = self.until(b"Done. Full log: ")
         self.assertIn(b"Home: ", output)
         self.assertNotIn(b"Home changes", output)
         self.assertIn("✓ Home files".encode(), output)
-        self.assertIn(b"Log: ", output)
         self.assertEqual(self.proc.wait(3), 0)
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
-
-    def test_confirm_offers_full_output(self):
-        self.launch("bash", "--profile", "generic", preview=False)
-        self.until(b"Space toggle")
-        os.write(self.master, b"\r")
-        self.until(b"v = yes with full output")
-        os.write(self.master, b"v")
-        output = self.until(b"Done.")
-        self.assertIn(b"Home changes", output)
-        self.assertIn(b"==> Home files", output)
-        self.assertNotIn("✓".encode(), output)
-        self.assertEqual(self.proc.wait(3), 0)
 
 
 class DependencyTests(unittest.TestCase):
