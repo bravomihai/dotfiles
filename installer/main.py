@@ -14,9 +14,10 @@ import hosts
 import catalog as catalog_module
 import menu
 import preferences
+import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import (changes, deploy_home, deploy_system, detach, guard, inactive, join_groups,
-                   missing_groups, reload_running, unmet,
+                   missing_groups, reload_running, state_dir, unmet,
                    link_matches, output, present, system_changes)
 
 
@@ -33,7 +34,7 @@ def replay_options(saved):
 
 
 def remember(home, roots, plan, previous, profile, preferences=None):
-    path = guard(home, Path(".local/state/dotfiles/selection.json"))
+    path = state_dir(home) / "selection.json"
     if path.is_symlink():
         raise ValueError(f"Unexpected symlink: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -63,8 +64,10 @@ def main():
     parser.add_argument("--variant", choices=VARIANTS)
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
+    parser.add_argument("--list", action="store_true", help="list modules, or earlier runs with --restore")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--list", action="store_true")
+    mode.add_argument("--restore", nargs="?", const="latest", metavar="RUN",
+                      help="undo the home changes of an earlier run (default: the latest)")
     mode.add_argument("--sync", action="store_true", help="refresh user files and preferences for saved modules")
     mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
@@ -73,6 +76,10 @@ def main():
         if args.interactive or args.variant or args.profile:
             parser.error("--sync uses the saved selection and variant. Omit -i, --variant and --profile.")
         args.configs_only = True
+    if args.restore:
+        return restore_command(args, parser)
+    if args.list and (args.sync or args.check or args.remove):
+        parser.error("--list combines only with --restore")
     if args.list:
         for key, spec in items.items():
             print(f"{key:24} {spec['name']}")
@@ -87,13 +94,42 @@ def main():
     backend = bootstrap.detect()
     catalog_module.BACKEND = backend.name if backend else "none"
     home = Path.home().resolve()
-    state = home / ".local/state/dotfiles/selection.json"
+    state = state_dir(home) / "selection.json"
     previous = json.loads(state.read_text()) if state.is_file() else {}
     # Older plans recorded [] for a fixed, fully enabled Waybar.
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
     nav = menu.Navigation()
     return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host))
+
+
+def restore_command(args, parser):
+    if args.modules or args.profile or args.variant or args.interactive:
+        parser.error("--restore takes only a run name, --list and --dry-run")
+    home = Path.home().resolve()
+    if args.list:
+        for run in restore.runs(home):
+            print(restore.describe(run))
+        return
+    run = restore.pick(home, None if args.restore == "latest" else args.restore)
+    remove, put_back, conflicts = restore.plan(home, run)
+    print(f"Restore {run.name}")
+    for rel in remove:
+        print("  remove", rel)
+    for rel, _ in put_back:
+        print("  put back", rel)
+    for line in conflicts:
+        print("  keep (", line, ")", sep="")
+    if not remove and not put_back:
+        print("Nothing to restore.")
+        return 1 if conflicts else None
+    if args.dry_run:
+        return
+    if input("Restore these files? [y/N] ").strip().lower() != "y":
+        raise SystemExit("Cancelled.")
+    restore.apply(home, run, remove, put_back)
+    print("Done. The saved selection is unchanged; run --check to compare.")
+    return 1 if conflicts else None
 
 
 def usable(items, key, variant):

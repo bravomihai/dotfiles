@@ -15,7 +15,7 @@ class DryRunTests(unittest.TestCase):
         self.assertTrue(PROFILES)
         for profile in PROFILES:
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as home:
-                env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home + "/.config",
+                env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home + "/.config", XDG_STATE_HOME=home + "/.local/state",
                            GSETTINGS_BACKEND="keyfile", SUDO_ASKPASS="/bin/false")
                 env.pop("DISPLAY", None)
                 env.pop("WAYLAND_DISPLAY", None)

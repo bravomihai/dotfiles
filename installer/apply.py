@@ -1,10 +1,14 @@
 """Plan changes, back up individual files and apply Stow packages."""
 import grp
+import hashlib
+import json
 import os
 import pwd
 import shutil
 import subprocess
 import tempfile
+import time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -47,13 +51,43 @@ def present(path):
     return path.exists() or path.is_symlink()
 
 
+def state_dir(home, env=None):
+    """$XDG_STATE_HOME/dotfiles, default ~/.local/state/dotfiles. Never inside the repo."""
+    env = os.environ if env is None else env
+    xdg = env.get("XDG_STATE_HOME", "")
+    base = (Path(xdg) if os.path.isabs(xdg) else home / ".local/state") / "dotfiles"
+    if base.is_relative_to(home):
+        guard(home, base.relative_to(home) / "placeholder")
+    return base
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def backup_dir(home):
-    base = home / ".local/state/dotfiles/backups"
-    guard(home, Path(".local/state/dotfiles/backups/placeholder"))
+    """One directory per run, named so that sorting by name sorts by time."""
+    base = state_dir(home) / "backups"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = Path(tempfile.mkdtemp(dir=base, prefix="install-"))
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    path = Path(tempfile.mkdtemp(dir=base, prefix=f"install-{stamp}-"))
     print(f"Backup: {path}")
     return path
+
+
+def write_manifest(backup, plan, todo, saved):
+    """What a run created and what it replaced: everything --restore needs to undo it."""
+    created = {}
+    for rel in todo:
+        if rel in plan.links:
+            created[str(rel)] = {"link": str(plan.links[rel][0])}
+        else:
+            created[str(rel)] = {"sha256": digest(plan.generated[rel].encode())}
+    data = {"version": 1, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "created": created,
+            "replaced": {str(rel): str(copy.relative_to(backup)) for rel, copy in saved.items()}}
+    with (backup / "manifest.json").open("w") as stream:
+        json.dump(data, stream, indent=2)
+        stream.write("\n")
 
 
 def deploy_home(plan, home):
@@ -62,15 +96,14 @@ def deploy_home(plan, home):
         return
     if plan.links and not shutil.which("stow"):
         raise ValueError("Install GNU Stow before using --configs-only")
-    backup = None
+    backup = backup_dir(home)
     saved = {}
     pending = []
     try:
         for rel in todo:
             dest = guard(home, rel)
             if present(dest):
-                backup = backup or backup_dir(home)
-                copy = backup / rel
+                copy = backup / "files" / rel
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 if dest.is_symlink():
                     # Preserve the original target even when the link was relative.
@@ -91,6 +124,7 @@ def deploy_home(plan, home):
             run("stow", "--no-folding", "--dir", folder, "--target", home, "home", cwd=folder)
         if changes(plan, home):
             raise ValueError("Stow left unresolved targets")
+        write_manifest(backup, plan, todo, saved)
     except BaseException:
         for rel in reversed(pending):
             dest = home / rel

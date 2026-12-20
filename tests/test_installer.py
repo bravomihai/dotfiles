@@ -19,7 +19,8 @@ class InstallerTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = dict(os.environ, GSETTINGS_BACKEND="keyfile", HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config")
+        self.env = dict(os.environ, GSETTINGS_BACKEND="keyfile", HOME=tmp.name, XDG_CONFIG_HOME=tmp.name + "/.config",
+                        XDG_STATE_HOME=tmp.name + "/.local/state")
 
     def cli(self, *args, answers="", status=0):
         proc = subprocess.run([ROOT/"install.sh", *args], env=self.env, cwd=self.home,
@@ -85,7 +86,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(path.read_text(), "custom")
         self.cli("--sync", "nvim", answers="y\n")
         self.assertEqual(path.read_bytes(), old)
-        self.assertEqual(next(self.home.glob(".local/state/dotfiles/backups/*/.config/nvim/dotfiles_options.lua")).read_text(), "custom")
+        self.assertEqual(next(self.home.glob(".local/state/dotfiles/backups/*/files/.config/nvim/dotfiles_options.lua")).read_text(), "custom")
 
     def test_restore_profiles_and_module_edit(self):
         self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
@@ -159,7 +160,7 @@ class InstallerTests(unittest.TestCase):
         self.cli("bash", "--configs-only", answers="y\n")
         self.assertTrue(rc.is_symlink())
         self.cli("bash", "--configs-only")
-        self.assertEqual([x.read_text() for x in self.home.glob(".local/state/dotfiles/backups/*/.bashrc")], ["custom"])
+        self.assertEqual([x.read_text() for x in self.home.glob(".local/state/dotfiles/backups/*/files/.bashrc")], ["custom"])
         rc.unlink()
         rc.write_text("new settings")
         self.cli("--remove", "bash", answers="y\n")
@@ -268,7 +269,7 @@ class InstallerTests(unittest.TestCase):
         rc = self.home/".bashrc"
         rc.symlink_to("../" + self.home.name + "/old-repo/bashrc")
         self.cli("bash", "--configs-only", answers="y\n")
-        saved = next(self.home.glob(".local/state/dotfiles/backups/*/.bashrc"))
+        saved = next(self.home.glob(".local/state/dotfiles/backups/*/files/.bashrc"))
         self.assertTrue(saved.samefile(previous))
         self.assertEqual(previous.read_text(), "original")
         self.assertTrue(rc.samefile(ROOT/"modules/bash/home/.bashrc"))
@@ -321,3 +322,55 @@ class VariantAndArchTests(unittest.TestCase):
             (module/"module.toml").write_text('name = "X"\nvariants = ["headless"]\n')
             with self.assertRaisesRegex(ValueError, "unknown variants"):
                 catalog(Path(tmp))
+
+
+class RestoreTests(unittest.TestCase):
+    setUp = InstallerTests.setUp
+    cli = InstallerTests.cli
+
+    def backups(self):
+        return sorted((self.home/".local/state/dotfiles/backups").glob("install-*"))
+
+    def test_restore_undoes_latest_run(self):
+        rc = self.home/".bashrc"
+        rc.write_text("mine")
+        self.cli("bash", "--configs-only", answers="y\n")
+        self.assertTrue(rc.is_symlink())
+        self.assertIn("1 replaced", self.cli("--restore", "--list"))
+        preview = self.cli("--restore", "--dry-run")
+        self.assertIn("put back .bashrc", preview)
+        self.assertTrue(rc.is_symlink())
+        self.cli("--restore", answers="y\n")
+        self.assertEqual(rc.read_text(), "mine")
+        self.assertFalse((self.home/".bash_profile").exists())
+        self.assertIn("restored", self.cli("--restore", "--list"))
+        self.assertIn("Nothing to restore", self.cli("--restore"))
+
+    def test_restore_keeps_later_edits(self):
+        self.cli("kitty", "--configs-only")
+        conf = self.home/".config/kitty/kitty.conf"
+        conf.unlink()
+        conf.write_text("edited by hand")
+        out = self.cli("--restore", answers="y\n", status=1)
+        self.assertIn("changed after that run", out)
+        self.assertEqual(conf.read_text(), "edited by hand")
+
+    def test_pick_by_timestamp_and_names_sort_by_time(self):
+        self.cli("bash", "--configs-only")
+        self.cli("kitty", "--configs-only")
+        first, second = self.backups()
+        stamp = first.name.split("-")[1]
+        self.assertRegex(stamp, r"^\d{8}T\d{12}$")
+        self.assertIn("kitty", json.loads((second/"manifest.json").read_text())["created"].__str__())
+        self.cli("--restore", first.name, "--dry-run")
+        self.assertIn("No run named", self.cli("--restore", "nope", status=1))
+
+    def test_xdg_state_home(self):
+        self.env["XDG_STATE_HOME"] = str(self.home/"state")
+        self.cli("bash", "--configs-only")
+        self.assertTrue((self.home/"state/dotfiles/selection.json").is_file())
+        self.assertTrue(list((self.home/"state/dotfiles/backups").glob("install-*/manifest.json")))
+        self.assertFalse((self.home/".local/state").exists())
+
+    def test_restore_rejects_module_args(self):
+        self.cli("--restore", "--profile", "desktop", status=2)

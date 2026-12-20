@@ -63,7 +63,7 @@ class HostTests(unittest.TestCase):
         self.assertEqual(hosts.detect(sysfs, "x86_64")[0], "laptop")
 
     def test_cli_uses_host_profile_without_flags(self):
-        env = dict(os.environ, HOME=str(self.tmp), XDG_CONFIG_HOME=str(self.tmp / ".config"),
+        env = dict(os.environ, HOME=str(self.tmp), XDG_CONFIG_HOME=str(self.tmp / ".config"), XDG_STATE_HOME=str(self.tmp / ".local/state"),
                    GSETTINGS_BACKEND="memory", DOTFILES_HOST="pi")
         proc = subprocess.run([ROOT / "install.sh", "--dry-run", "--configs-only"], env=env, cwd=self.tmp,
                               input="\n" * 10, capture_output=True, text=True, timeout=30)
