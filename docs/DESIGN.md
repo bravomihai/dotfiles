@@ -116,7 +116,6 @@ fd = "fd-find"
 | Module | Status | Notes |
 | --- | --- | --- |
 | `bash`, `git`, `nvim`, `tmux`, CLI tools | reuse | `nvim` options like `clipboard` (wl-clipboard) need `variants` excluding `server` |
-| `ssh-hardening` | new, later removed | was a drop-in for keys-only SSH; SSH hardening is the user's own setup |
 | `firewall` | new | `nftables` ruleset, or `ufw` on Debian-likes; allow SSH + tailscale interface |
 | `auto-updates` | new | `unattended-upgrades` (apt) / `dnf-automatic` (dnf); rolling distros (pacman): none, report pending updates only |
 | `tailscale` | new | install + enable `tailscaled`; `tailscale up` stays manual (needs auth) |
@@ -370,7 +369,6 @@ The Pi is blocked on steps 2 and 3.
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
-| SSH hardening, push poke | removed from the project | both are the user's own setup (a working public key, a topic shared with the push side), not something a dotfiles repo should decide |
 | Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
 | `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
