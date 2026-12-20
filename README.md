@@ -1,20 +1,20 @@
-# Arch Linux dotfiles
+# Linux dotfiles
 
-The installer uses Python 3.11+ (standard library), GNU Stow and pacman. Run it as your regular user on an up-to-date Arch installation. Use a trusted checkout. Inspect system files and package build recipes before approving changes.
+One repo for a desktop, a laptop and a headless server on any Linux distro. The installer uses Python 3.11+ (standard library) and GNU Stow. Packages go through the distro's own manager: pacman (plus AUR), apt or dnf, picked from `/etc/os-release`. Any other distro gets user files only. Run it as your regular user from a trusted checkout, and inspect system files and package recipes before approving changes. The design and its open questions are in [docs/DESIGN.md](docs/DESIGN.md).
 
-## Minimal Arch installation
+## First run
 
-Start from an installed Arch system with networking, a regular user and sudo access. If Git is missing, install it before cloning.
+Start from an installed system with networking, a regular user and sudo access. Install Git and Python 3.11+ with your package manager, then clone into `~/dotfiles` (the auto-sync units expect that path).
 
 ```bash
-sudo pacman -Syu --needed git
 git clone https://github.com/bravomihai/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 ./install.sh --profile laptop
 ```
 
-The launcher requests Python through pacman if missing. Preview, check, sync, removal and configs-only modes require an existing Python installation and never bootstrap packages. Stow is included automatically for modules with home links. A full package install uses `pacman -Syu --needed` and may upgrade the system. Review the transaction before confirming.
+The launcher installs nothing itself. Without Python it prints the right install command for your distro and stops. Stow is included automatically for modules with home links. Package names in modules are the common upstream names; `[package_names.<distro or backend>]` maps the exceptions. A package your distro doesn't have is listed under "Skipped packages" and never aborts the run. On pacman a package install uses `pacman -Syu --needed` and may upgrade the system. Review the transaction before confirming.
 
+- Modules a machine can't run (wrong variant, CPU, or package manager) drop out of a profile with a "Not available here" note. Explicitly named modules fail instead.
 - If AUR packages are missing, the installer adds Git and base-devel. If yay is missing too, it clones [yay-bin](https://github.com/Jguer/yay#installation) in a temporary directory, displays the recipe and asks before running `makepkg -si` as your regular user.
 - When ChatGPT is selected and chatgpt-bin is unavailable, the installer offers the [official Arch script](https://learn.chatgpt.com/docs/linux/linux-app). Review the temporary script before authorizing sudo. It sets up the signed OpenAI repository and runs a full system upgrade. Skip the ChatGPT and MIME modules to avoid this step.
 
@@ -104,14 +104,35 @@ ls /sys/class/power_supply
 ./install.sh --check
 ```
 
+## Which profile a machine gets
+
+Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. Point a machine at a shipped host file without putting its real hostname in the repo:
+
+```bash
+mkdir -p ~/.config/dotfiles && echo desktop > ~/.config/dotfiles/host
+```
+
+A host file sets `profile`, adds `extra` modules, removes `skip` modules, and its `[vars]` table is written to `~/.config/dotfiles/vars.json`. Without a host file the installer suggests a profile from the hardware (DMI chassis or battery means laptop, aarch64 means server, otherwise desktop) and only preselects it in the menu.
+
+## Drift, undo and new config
+
+| Command | What it does |
+| --- | --- |
+| `./install.sh --check` | Exit 1 if anything differs. Also notes missing optional local files such as `~/.gitconfig.local` without changing the exit code |
+| `./install.sh --diff` | A unified diff per drifted link, option file and `/etc` file. In a terminal, choose keep repo, keep local (copied into the module) or skip per item |
+| `./install.sh --restore --list` | Earlier runs, newest last |
+| `./install.sh --restore [RUN] --dry-run` | Preview undoing a run (default: the latest) |
+| `./install.sh --unmanaged` | Config in `~` and `~/.config` that no module owns and `ignore.toml` doesn't exclude |
+| `./install.sh --adopt .config/foot` | Copy it into a new `modules/foot`, link it back. Never commits; refuses anything secret-looking |
+
 ## Recovery
 
-Every module lives under `modules/` and every preset under `profiles/`. The installer reads nothing else.
+Every module lives under `modules/`, every preset under `profiles/` and every machine under `hosts/`.
 
 1. Preview first. Check the planned replacements, especially shell files, the Neovim lockfile and any new dependencies.
-2. Existing regular files and links are backed up under `~/.local/state/dotfiles/backups/install-*/` with their relative paths.
-3. Inspect changes with `./install.sh --check`. The selection file tracks the active plan and saved choices for other variants. Use explicit modules for other audits. Use `--configs-only` to skip system and package checks.
-4. To recover a file, inspect the backup and destination first. Detach the managed link, then copy its backup with `cp -a`. Stow failures trigger a best-effort rollback of home files. Package installation and system changes are separate, non-transactional steps.
+2. Every run that changes home files gets `$XDG_STATE_HOME/dotfiles/backups/install-<timestamp>-*/` (default `~/.local/state`). It holds `manifest.json` and copies of replaced files under `files/`.
+3. `./install.sh --restore` removes what that run created and puts back what it replaced. Files edited since are kept and reported. The saved selection is not rolled back; run `--check` afterwards. Backups never live in the repo, so `git clean` can't eat them.
+4. Stow failures trigger a best-effort rollback of home files. Package installation and system changes are separate, non-transactional steps. `/etc` files that get replaced are copied to `/var/backups-dotfiles.*` first.
 
 `--remove` asks before unlinking exact module links. It keeps packages, system files, option files, dependencies and independent user edits. It checks dependencies in the last plan only. Reapplying a different selection does not prune previously installed modules. Profiles do not automatically restart the desktop or replace graphics drivers. Some running applications watch their own configuration files.
 
@@ -121,7 +142,9 @@ Every module lives under `modules/` and every preset under `profiles/`. The inst
 - Use Neovim with native `vim.pack` support. The first launch may need network access for plugins. The lockfile is versioned. Per-project dependencies and Arduino board packages remain separate.
 - Keep at least a terminal or launcher enabled on a fresh Hyprland session. Super+Q opens Kitty. Super+R and Super+Space open Rofi. The desktop GPU widget needs an existing NVIDIA driver. Laptop brightness control depends on hardware support. Configure network and power services for the host.
 - The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda and chatgpt-bin, which keep one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
-- OpenRGB is desktop-only. This installs the early unit, mkinitcpio hook and overlay config. It does not activate the boot hook, change kernel presets, regenerate initramfs or enable a second service. The hook needs the host's private files in `/etc/openrgb/` (Configuration.json, OpenRGB.json and profiles/industrial-minimalist.json). Keep these in a separate private backup. Verify I2C modules, the Qt plugin path and the kernel preset before activating on a different PC. The existing desktop already uses this setup.
+- OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The hooks need the host's private files in `/etc/openrgb/` (Configuration.json, OpenRGB.json and profiles/industrial-minimalist.json); keep them in a separate private backup.
+- Server profile: Docker (service enabled, you join the `docker` group, log out and back in), SSH keys-only (refuses to apply until `~/.ssh/authorized_keys` is non-empty), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
+- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It never runs sudo; pending package or system work shows up in a notification. For instant updates on a server, put an ntfy topic URL in `~/.config/dotfiles/ntfy` and the same URL in the repo's `NTFY_URL` Actions secret.
 - AUR, package and service changes are shown before confirmation. No packages are automatically uninstalled.
 
 ## Add a module
@@ -140,7 +163,7 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `aur`, `services`, `variants` (allowed variants) and `settings` (a generated Lua table under .config). Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `requires` (home files that must exist first), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 
@@ -148,7 +171,13 @@ Optional fields include `aur`, `services`, `variants` (allowed variants) and `se
 python3 -B -m unittest discover -s tests -v
 ```
 
-Tests use temporary home directories, real Stow and, if installed, Hyprland's config verifier. They never install packages or activate system services.
+Tests use temporary home directories, real Stow and, if installed, Hyprland's config verifier. They never install packages or activate system services. Heavier layers run in throwaway containers or VMs:
+
+```bash
+docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
+docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
+tests/vm.sh debian                                                          # real server install in a KVM guest
+```
 
 
 ### Nested features and Waybar

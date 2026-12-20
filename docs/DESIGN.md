@@ -1,6 +1,6 @@
 # Installer design
 
-Status: **proposal**. Nothing below is implemented yet. It describes where `install.sh` and `installer/` should go next: **one repo that installs on any Linux distro**, for a desktop, a laptop and a headless Raspberry Pi 5.
+Status: **implemented** (build order steps 1–10), pending review. It describes where `install.sh` and `installer/` went: **one repo that installs on any Linux distro**, for a desktop, a laptop and a headless Raspberry Pi 5. "Where we are today" below describes the code *before* this work. Decisions taken on open questions during implementation are listed in [Resolved during implementation](#resolved-during-implementation).
 
 **Ground rule: distro-neutral by default.** The core (`catalog`, `resolve`, `apply`, modes, profiles, hosts) never names a distro or package manager. Everything distro-specific lives in exactly two places: package backends (§2) and initramfs adapters (§11). Arch is just one backend among `apt`, `dnf` and `pacman`, not the reference. The only Arch-specific text below describes the code as it is today.
 
@@ -361,3 +361,25 @@ The Pi is blocked on steps 2 and 3.
 - arm64 CI runners vs emulation; nightly VM or manual only.
 - ntfy self-hosted or ntfy.sh; auth on the poke.
 - Initramfs tool detection by installed binary or by distro.
+
+## Resolved during implementation
+
+| Question | Chosen | Why |
+| --- | --- | --- |
+| Variants as data or constant | constant `catalog.VARIANTS` | one place, validated against manifests |
+| Package maps keyed by `ID` or backend | both: `ID`, then `ID_LIKE`, then backend name | Ubuntu inherits Debian maps, per-distro overrides still possible |
+| Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
+| Backend-only modules | new `backends = [...]` key (paccache, chatgpt, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
+| Host files vs real hostnames | `$DOTFILES_HOST` → `~/.config/dotfiles/host` → hostname | real machine names never enter the repo |
+| `[vars]` | rendered to `~/.config/dotfiles/vars.json`; nothing reads it yet | smallest useful step; templating still open |
+| Docker vs Podman | Docker | existing module, fixed |
+| nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
+| Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
+| SSH lockout | `requires = [".ssh/authorized_keys"]` blocks the whole run | hard stop beats a warning |
+| Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
+| `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
+| Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
+| Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
+| Auto-sync signer list | `.allowed_signers` read from the already-trusted `HEAD` | a fetched commit can't add its own key |
+| Nightly VM | manual `workflow_dispatch` only | Actions minutes; Fedora cloud image URL is version-pinned, so VM covers Debian and Arch |
+| arm64 CI | not done | Pi profile is tested on the Pi |
