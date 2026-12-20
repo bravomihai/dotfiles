@@ -5,6 +5,7 @@ installed and installable, translate common package names, install.
 """
 from dataclasses import dataclass, field
 from pathlib import Path
+import os
 import platform
 import shutil
 import subprocess
@@ -23,6 +24,8 @@ class Backend:
     installed_cmd: tuple
     index_cmd: tuple
     install_cmd: tuple
+    # Answer the package manager's own prompt; only for unattended test VMs (DOTFILES_ASSUME_YES=1).
+    yes_flag: str = ""
     # os-release ID, then ID_LIKE entries, then the backend name: lookup order for name maps.
     keys: tuple = ()
 
@@ -53,17 +56,18 @@ class Backend:
 
     def install(self, packages):
         if packages:
-            run(*self.install_cmd, *sorted(packages))
+            flags = [self.yes_flag] if os.environ.get("DOTFILES_ASSUME_YES") == "1" else []
+            run(*self.install_cmd, *flags, *sorted(packages))
 
 
 BACKENDS = (
     Backend("pacman", ("arch",), ("pacman", "-Qq"), ("pacman", "-Slq"),
-            ("sudo", "pacman", "-Syu", "--needed")),
+            ("sudo", "pacman", "-Syu", "--needed"), "--noconfirm"),
     Backend("apt", ("debian", "ubuntu", "raspbian"),
             ("dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${Package}\n"),
-            ("apt-cache", "pkgnames"), ("sudo", "apt-get", "install")),
+            ("apt-cache", "pkgnames"), ("sudo", "apt-get", "install"), "-y"),
     Backend("dnf", ("fedora", "rhel"), ("rpm", "-qa", "--qf", "%{NAME}\n"),
-            ("dnf", "repoquery", "-q", "--qf", "%{name}\n"), ("sudo", "dnf", "install")),
+            ("dnf", "repoquery", "-q", "--qf", "%{name}\n"), ("sudo", "dnf", "install"), "-y"),
 )
 NAMES = tuple(b.name for b in BACKENDS)
 
@@ -81,7 +85,7 @@ def detect(release=None):
             if candidate in backend.ids:
                 keys = tuple(dict.fromkeys(i for i in ids if i)) + (backend.name,)
                 return Backend(backend.name, backend.ids, backend.installed_cmd,
-                               backend.index_cmd, backend.install_cmd, keys)
+                               backend.index_cmd, backend.install_cmd, backend.yes_flag, keys)
     return None
 
 

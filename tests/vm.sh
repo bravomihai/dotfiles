@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# VM layer (DESIGN.md §9): boot a cloud image with cloud-init, do a real install of the
+# server profile, then require its services to be active and --check to exit 0.
+# Needs qemu-system-x86_64, qemu-img, cloud-localds (cloud-image-utils), ssh and /dev/kvm.
+# Usage: tests/vm.sh debian|arch   (downloads the image into $VM_CACHE, default ~/.cache/dotfiles-vm)
+set -euo pipefail
+distro=${1:?debian or arch}
+case "$distro" in
+    debian) url=https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 ;;
+    arch) url=https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2 ;;
+    *) echo "unknown distro $distro" >&2; exit 2 ;;
+esac
+src=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cache=${VM_CACHE:-$HOME/.cache/dotfiles-vm}
+work=$(mktemp -d)
+trap 'kill "$(cat "$work/pid" 2>/dev/null)" 2>/dev/null || true; rm -rf "$work"' EXIT
+mkdir -p "$cache"
+base="$cache/${url##*/}"
+if [[ ! -f $base ]]; then
+    curl -fL --retry 3 -o "$base.part" "$url"
+    mv "$base.part" "$base"
+fi
+
+qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$work/disk.qcow2" 20G
+ssh-keygen -q -t ed25519 -N "" -f "$work/key"
+cat > "$work/user-data" <<CLOUD
+#cloud-config
+users:
+  - name: tester
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys: ["$(cat "$work/key.pub")"]
+packages: [git, rsync]
+CLOUD
+cloud-localds "$work/seed.iso" "$work/user-data"
+qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -nographic -daemonize -pidfile "$work/pid" \
+    -drive file="$work/disk.qcow2",if=virtio -drive file="$work/seed.iso",if=virtio,format=raw \
+    -nic user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22 -serial file:"$work/console.log"
+
+ssh_vm() { ssh -q -i "$work/key" -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+               -o ConnectTimeout=5 tester@127.0.0.1 "$@"; }
+for _ in $(seq 120); do ssh_vm true 2>/dev/null && break; sleep 5; done
+ssh_vm 'cloud-init status --wait >/dev/null; sudo true' || { tail -50 "$work/console.log"; exit 1; }
+rsync -a --exclude .git -e "ssh -q -i $work/key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
+    "$src/" tester@127.0.0.1:dotfiles/
+
+# The launcher installs nothing itself, so bring Python first, as the README tells a human to.
+ssh_vm 'command -v python3 >/dev/null || { command -v pacman >/dev/null && sudo pacman -Sy --noconfirm python; }'
+# Line-mode prompts: top-level modules, nvim features, then the final confirmation.
+ssh_vm 'cd dotfiles && printf "\n\ny\n" | DOTFILES_HOST=vm DOTFILES_ASSUME_YES=1 ./install.sh'
+# Services the plan enabled must be running, and the plan must have converged.
+ssh_vm 'for unit in docker.service dotfiles-firewall.service; do systemctl is-active --quiet "$unit" ||
+        { echo "inactive: $unit"; exit 1; }; done; systemctl --user is-active --quiet dotfiles-sync.timer'
+ssh_vm 'cd dotfiles && DOTFILES_HOST=vm ./install.sh --check'
+echo "VM $distro: install converged"

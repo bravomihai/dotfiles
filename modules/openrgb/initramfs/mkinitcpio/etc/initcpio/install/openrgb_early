@@ -1,0 +1,41 @@
+#!/bin/bash
+# Managed by ~/dotfiles (openrgb). mkinitcpio install hook.
+
+build() {
+    local vendor driver plugin dir qt
+    vendor=$(awk -F': ' '/^vendor_id/ {print $2; exit}' /proc/cpuinfo)
+    case "$vendor" in
+        AuthenticAMD|HygonGenuine) driver=i2c_piix4 ;;
+        GenuineIntel) driver=i2c_i801 ;;
+        *) error "openrgb_early: unknown CPU vendor '$vendor', no SMBus driver"; return 1 ;;
+    esac
+    add_module "$driver"
+    add_module i2c_dev
+
+    # Whatever Qt major OpenRGB links against decides where its plugins live.
+    qt=$(ldd "$(command -v openrgb)" | sed -n 's/.*libQt\([56]\)Core.*/\1/p' | head -n1)
+    for dir in $(qtpaths$qt --plugin-dir 2>/dev/null) /usr/lib/qt$qt/plugins /usr/lib64/qt$qt/plugins \
+               /usr/lib/x86_64-linux-gnu/qt$qt/plugins /usr/lib/qt/plugins; do
+        if [[ -f "$dir/platforms/libqoffscreen.so" ]]; then
+            plugin="$dir/platforms/libqoffscreen.so"
+            break
+        fi
+    done
+    if [[ -z "$plugin" ]]; then
+        error "openrgb_early: Qt offscreen platform plugin not found"
+        return 1
+    fi
+    add_binary "$(command -v openrgb)" /usr/bin/openrgb
+    add_binary "$plugin"
+    # rd.systemd.wants= on the kernel command line is what starts the unit.
+    add_binary /usr/lib/systemd/system-generators/systemd-debug-generator
+
+    add_file /etc/systemd/system/openrgb-early.service
+    add_file /etc/openrgb/Configuration.json
+    add_file /etc/openrgb/OpenRGB.json
+    add_file /etc/openrgb/profiles/industrial-minimalist.json
+}
+
+help() {
+    echo "Include the early OpenRGB service, its SMBus driver and lighting profile."
+}

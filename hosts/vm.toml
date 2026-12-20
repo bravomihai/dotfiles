@@ -1,0 +1,3 @@
+# Throwaway VMs from tests/vm.sh. Server profile without the ntfy listener (no secret in CI).
+profile = "server"
+skip = ["autosync-poke"]

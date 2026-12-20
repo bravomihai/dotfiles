@@ -66,8 +66,10 @@ def catalog(root=ROOT):
     for path in sorted(root.glob("modules/*/module.toml")):
         key = path.parent.name
         item = read(path, LISTS | {"name", "category", "options", "settings", "layout", "gsettings",
-                                   "package_names", "extra"})
+                                   "package_names", "extra", "initramfs"})
         package_tables(path, item)
+        if not isinstance(item.get("initramfs", False), bool):
+            raise ValueError(f"{path}: initramfs must be true or false")
         if not re.fullmatch(NAME, key) or not isinstance(item.get("name"), str):
             raise ValueError(f"Invalid module {path}")
         settings = item.get("gsettings", {})

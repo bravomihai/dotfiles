@@ -81,6 +81,10 @@ class PackagesTests(unittest.TestCase):
         dnf = bootstrap.detect({"ID": "fedora"})
         bootstrap.install(bootstrap.Packages({"git", "bash"}, set(), False, False), dnf)
         run.assert_called_once_with("sudo", "dnf", "install", "bash", "git")
+        run.reset_mock()
+        with patch.dict("os.environ", {"DOTFILES_ASSUME_YES": "1"}):
+            bootstrap.detect({"ID": "arch"}).install({"git"})
+        run.assert_called_once_with("sudo", "pacman", "-Syu", "--needed", "--noconfirm", "git")
 
 
 class GatingTests(unittest.TestCase):

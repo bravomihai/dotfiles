@@ -1,0 +1,31 @@
+#!/bin/sh
+# Managed by ~/dotfiles (openrgb). initramfs-tools has no systemd in the initrd,
+# so init-top/openrgb starts OpenRGB instead of the unit.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+# Never break update-initramfs for other kernels or images: skip quietly without OpenRGB.
+if [ ! -x /usr/bin/openrgb ] || [ ! -f /etc/openrgb/profiles/industrial-minimalist.json ]; then
+    echo "openrgb hook: OpenRGB or its profile missing, skipping" >&2
+    exit 0
+fi
+
+case "$(awk -F': ' '/^vendor_id/ {print $2; exit}' /proc/cpuinfo)" in
+    AuthenticAMD|HygonGenuine) manual_add_modules i2c_piix4; echo i2c_piix4 > "$DESTDIR/etc/openrgb-driver" ;;
+    GenuineIntel) manual_add_modules i2c_i801; echo i2c_i801 > "$DESTDIR/etc/openrgb-driver" ;;
+esac
+manual_add_modules i2c_dev
+copy_exec /usr/bin/openrgb /usr/bin/openrgb
+# Whatever Qt major OpenRGB links against decides where its plugins live.
+v=$(ldd /usr/bin/openrgb | sed -n 's/.*libQt\([56]\)Core.*/\1/p' | head -n1)
+for qt in $(qtpaths$v --plugin-dir 2>/dev/null) /usr/lib/x86_64-linux-gnu/qt$v/plugins /usr/lib/qt$v/plugins; do
+    if [ -f "$qt/platforms/libqoffscreen.so" ]; then
+        copy_exec "$qt/platforms/libqoffscreen.so"
+        echo "$qt" > "$DESTDIR/etc/openrgb-qt"
+        break
+    fi
+done
+mkdir -p "$DESTDIR/etc/openrgb/profiles"
+cp /etc/openrgb/Configuration.json /etc/openrgb/OpenRGB.json "$DESTDIR/etc/openrgb/"
+cp /etc/openrgb/profiles/industrial-minimalist.json "$DESTDIR/etc/openrgb/profiles/"

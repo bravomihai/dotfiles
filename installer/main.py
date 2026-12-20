@@ -13,11 +13,13 @@ import adopt
 import bootstrap
 import diff as drift
 import hosts
+import initramfs
 import catalog as catalog_module
 import menu
 import preferences
 import restore
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
+from apply import run
 from apply import (changes, deploy_home, deploy_system, detach, enable_user, guard, inactive, join_groups,
                    missing_groups, reload_running, state_dir, unmet,
                    link_matches, output, present, system_changes)
@@ -243,6 +245,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         parser.error("Requested module is no longer active in this checkout.")
     if host and not scope:
         plan.generated.update(host.render_vars())
+    image_tool = initramfs.detect()
+    feeds_image = initramfs.add_files(plan, items, image_tool, ROOT)
     if not args.remove:
         roots = plan.independent(roots)
 
@@ -331,8 +335,14 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Reload if running:", *sorted(plan.reload))
     for rel, module in sorted(blocked.items()):
         report(f"Blocked: {module} needs a non-empty ~/{rel} first")
-    if "openrgb" in plan.modules and not args.configs_only:
-        report("OpenRGB: boot activation and private RGB data remain manual. See README.")
+    rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in system)
+    if feeds_image and not args.configs_only:
+        driver, vendor = initramfs.smbus_driver()
+        report(f"Initramfs: {image_tool.name if image_tool else 'no supported tool found'};"
+               f" SMBus driver {driver or 'none'} ({vendor})")
+        if rebuild:
+            report("Rebuild initramfs:", " ".join(image_tool.rebuild))
+        report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.")
     packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop or groups or user_units)
     if args.check:
@@ -366,6 +376,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     preferences.apply(desktop)
     deploy_home(plan, home)
     deploy_system(system, services)
+    if rebuild:
+        run(*image_tool.rebuild)
     enable_user(user_units)
     if system:
         reload_running(plan.reload)

@@ -1,0 +1,72 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "installer"))
+import initramfs
+from catalog import catalog, resolve
+
+HOOKS = ROOT / "modules/openrgb/initramfs"
+
+
+class AdapterTests(unittest.TestCase):
+    def test_detect_by_binary_in_order(self):
+        self.assertIsNone(initramfs.detect(lambda _: None))
+        self.assertEqual(initramfs.detect(lambda b: b == "dracut").name, "dracut")
+        both = {"dracut", "mkinitcpio"}
+        self.assertEqual(initramfs.detect(lambda b: b in both).name, "mkinitcpio")
+        self.assertEqual(initramfs.detect(lambda b: b == "update-initramfs").name, "initramfs-tools")
+
+    def test_smbus_driver(self):
+        self.assertEqual(initramfs.smbus_driver("vendor_id\t: AuthenticAMD\n"), ("i2c_piix4", "AuthenticAMD"))
+        self.assertEqual(initramfs.smbus_driver("vendor_id\t: GenuineIntel\n")[0], "i2c_i801")
+        self.assertEqual(initramfs.smbus_driver("model name: Cortex-A76\n"), (None, "unknown"))
+
+    def test_only_detected_tools_files_are_installed(self):
+        items = catalog()
+        for tool in initramfs.TOOLS:
+            with self.subTest(tool.name):
+                plan = resolve(items, ["openrgb"], "desktop", machine="x86_64")
+                feeding = initramfs.add_files(plan, items, tool, ROOT)
+                hooks = {p for p in plan.system if str(p) != "etc/systemd/system/openrgb-early.service"}
+                self.assertTrue(hooks)
+                for path in hooks:
+                    self.assertTrue((HOOKS / tool.name / path).is_file(), path)
+                self.assertEqual(feeding, set(plan.system))
+        plan = resolve(items, ["openrgb"], "desktop", machine="x86_64")
+        self.assertEqual(initramfs.add_files(plan, items, None, ROOT),
+                         {Path("etc/systemd/system/openrgb-early.service")})
+
+    def test_modules_without_flag_feed_nothing(self):
+        items = catalog()
+        plan = resolve(items, ["paccache"], "generic")
+        self.assertEqual(initramfs.add_files(plan, items, initramfs.TOOLS[0], ROOT), set())
+
+
+class HookTests(unittest.TestCase):
+    def test_shell_syntax(self):
+        for path in HOOKS.rglob("*"):
+            if path.is_file():
+                with self.subTest(str(path.relative_to(HOOKS))):
+                    shell = "bash" if path.name == "openrgb_early" else "sh"
+                    proc = subprocess.run([shell, "-n", path], capture_output=True, text=True)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_initramfs_tools_scripts_are_executable(self):
+        for path in (HOOKS / "initramfs-tools").rglob("*"):
+            if path.is_file():
+                self.assertTrue(os.access(path, os.X_OK), path)
+
+    def test_no_hardcoded_qt_plugin_path(self):
+        for path in HOOKS.rglob("*"):
+            if path.is_file():
+                self.assertNotIn("BINARIES", path.read_text())
+                self.assertIn("libQt", path.read_text()) if "qoffscreen" in path.read_text() else None
+
+
+if __name__ == "__main__":
+    unittest.main()

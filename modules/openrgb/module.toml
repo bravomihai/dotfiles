@@ -1,5 +1,7 @@
-name = "Early RGB boot files (manual activation)"
+name = "Early RGB in the initramfs"
 category = "System"
 arch = ["x86_64"]
 packages = ["openrgb", "i2c-tools"]
 variants = ["desktop"]
+# System file changes rebuild the initramfs (after confirmation). Per-tool hooks live in initramfs/<tool>/.
+initramfs = true
