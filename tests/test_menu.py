@@ -84,7 +84,7 @@ class TerminalTests(unittest.TestCase):
         self.until(b"(*) laptop")
         os.write(self.master, b"\r")
         self.until(b"Modules")
-        self.until(b"[x] Apps / 1Password")
+        self.until(b"[ ] System / Auto-sync: pull")
         os.write(self.master, b"q")
         self.until(b"Cancelled.")
         self.assertEqual(self.proc.wait(3), 1)

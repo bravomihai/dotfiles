@@ -7,13 +7,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 
 from apply import run
+from catalog import PACKAGE
 
-OPENAI = "https://persistent.oaistatic.com/codex-app-prod/linux/install-arch.sh"
 YAY = "https://aur.archlinux.org/yay-bin.git"
 
 
@@ -94,12 +95,11 @@ class Packages:
     official: set
     aur: set
     build_yay: bool
-    setup_chatgpt: bool
     skipped: set = field(default_factory=set)
 
     @property
     def pending(self):
-        return bool(self.official or self.aur or self.setup_chatgpt)
+        return bool(self.official or self.aur)
 
 
 def describe(request, backend):
@@ -109,8 +109,6 @@ def describe(request, backend):
         lines.append((f"Missing packages ({' '.join(backend.install_cmd[1:])}):", *sorted(request.official)))
     if request.skipped:
         lines.append(("Skipped packages:", *sorted(request.skipped)))
-    if request.setup_chatgpt:
-        lines.append(("OpenAI repository + chatgpt-bin (sudo, full upgrade):", OPENAI))
     if request.build_yay:
         lines.append(("Build yay-bin as regular user from", YAY))
     if request.aur:
@@ -124,16 +122,12 @@ def packages(plan, installed, backend, index=None):
     Packages a distro doesn't have are skipped and reported, never fatal.
     """
     official, skipped = set(), set()
-    setup = False
     for package in plan.packages:
         name = backend.name_for(package, plan.package_names)
         if name is None:
             skipped.add(f"{package} (none on {backend.keys[0]})")
         elif name in installed:
             continue
-        elif backend.name == "pacman" and name == "chatgpt-bin":
-            setup = _chatgpt_needs_setup()
-            official.add("curl" if setup else name)
         elif index is not None and name not in index:
             skipped.add(f"{name} (not in {backend.name} index)")
         else:
@@ -148,17 +142,27 @@ def packages(plan, installed, backend, index=None):
         build_yay = bool(aur and not shutil.which("yay"))
         if aur:
             official.update({"git", "base-devel"} - installed)
-    return Packages(official, aur, build_yay, setup, skipped)
+    return Packages(official, aur, build_yay, skipped)
 
 
-def _chatgpt_needs_setup():
-    if not subprocess.run(["pacman", "-Si", "chatgpt-bin"], capture_output=True, text=True).returncode:
-        return False
-    # Never run the third-party setup path for a broken local pacman DB.
-    repos = subprocess.check_output(["pacman-conf", "--repo-list"], text=True).split()
-    if "openai-chatgpt" in repos:
-        raise ValueError("OpenAI repository already configured. Run sudo pacman -Syu and retry.")
-    return True
+def parse_extra(text, path="extra-packages.txt"):
+    """One package per line, # comments. "aur:name" is an AUR package (pacman only).
+
+    Returns (common names, {(backend, source): names}) in the same shape modules use.
+    """
+    plain, extra = set(), {}
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        source, _, name = line.rpartition(":")
+        if source not in ("", "aur") or not re.fullmatch(PACKAGE, name):
+            raise ValueError(f"{path}:{number}: not a package name: {line}")
+        if source:
+            extra.setdefault(("pacman", source), set()).add(name)
+        else:
+            plain.add(name)
+    return plain, extra
 
 
 def install_yay():
@@ -171,22 +175,8 @@ def install_yay():
         run("makepkg", "-si", cwd=source)
 
 
-def install_chatgpt():
-    with tempfile.TemporaryDirectory(prefix="dotfiles-openai-") as tmp:
-        script = Path(tmp) / "install-arch.sh"
-        run("curl", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2",
-            "-fsSL", "-o", script, OPENAI)
-        print(f"Review the OpenAI script at {script}")
-        if input("Run it with sudo and perform a full system upgrade? [y/N] ").strip().lower() != "y":
-            raise SystemExit("Cancelled before OpenAI setup.")
-        run("sudo", "bash", script, cwd=tmp)
-        run("pacman", "-Q", "chatgpt-bin")
-
-
 def install(request, backend):
     backend.install(request.official)
-    if request.setup_chatgpt:
-        install_chatgpt()
     if request.build_yay:
         install_yay()
     if request.aur:

@@ -1,5 +1,0 @@
-name = "Brave and ChatGPT associations"
-category = "Apps"
-variants = ["desktop", "laptop", "generic"]
-packages = []
-dependencies = ["brave", "chatgpt"]

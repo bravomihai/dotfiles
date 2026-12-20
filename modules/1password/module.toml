@@ -1,7 +1,0 @@
-name = "1Password"
-category = "Apps"
-variants = ["desktop", "laptop", "generic"]
-packages = []
-
-[extra.pacman]
-aur = ["1password"]

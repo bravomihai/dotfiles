@@ -113,11 +113,6 @@ class GatingTests(unittest.TestCase):
         cat.BACKEND = "pacman"
         self.assertIn("paccache", resolve(items, ["paccache"], "generic").modules)
 
-    def test_aur_moved_under_extra(self):
-        plan = resolve(catalog(), ["brave"], "desktop")
-        self.assertEqual(plan.extra, {("pacman", "aur"): {"brave-bin"}})
-        self.assertNotIn("brave-bin", plan.packages)
-
     def test_core_never_names_a_distro(self):
         for name in ("catalog.py", "apply.py", "main.py", "menu.py", "module_tree.py", "preferences.py"):
             source = (ROOT / "installer" / name).read_text().lower()

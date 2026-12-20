@@ -16,7 +16,6 @@ The launcher installs nothing itself. Without Python it prints the right install
 
 - Modules a machine can't run (wrong variant, CPU, or package manager) drop out of a profile with a "Not available here" note. Explicitly named modules fail instead.
 - If AUR packages are missing, the installer adds Git and base-devel. If yay is missing too, it clones [yay-bin](https://github.com/Jguer/yay#installation) in a temporary directory, displays the recipe and asks before running `makepkg -si` as your regular user.
-- When ChatGPT is selected and chatgpt-bin is unavailable, the installer offers the [official Arch script](https://learn.chatgpt.com/docs/linux/linux-app). Review the temporary script before authorizing sudo. It sets up the signed OpenAI repository and runs a full system upgrade. Skip the ChatGPT and MIME modules to avoid this step.
 
 ## Start with a preview
 
@@ -104,6 +103,18 @@ ls /sys/class/power_supply
 ./install.sh --check
 ```
 
+## Your own apps
+
+The installer sets up the system, not your apps: browsers, password managers, chat clients and the like are yours to install afterwards. To have them come along on every machine anyway, list them in `~/.config/dotfiles/extra-packages.txt` (it lives outside the repo, so it never gets committed):
+
+```text
+# one package per line
+htop
+aur:brave-bin      # AUR, only used where pacman is the package manager
+```
+
+Plain names go through the same backend as module packages (skipped and reported if your distro doesn't have them). The list shows up in the plan as "Extra packages" and installs with everything else.
+
 ## Which profile a machine gets
 
 Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. Point a machine at a shipped host file without putting its real hostname in the repo:
@@ -141,7 +152,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 - Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your existing `~/.gitconfig` or private `~/.gitconfig.local`. Bash sources optional `~/.config/bash/local.sh`.
 - Use Neovim with native `vim.pack` support. The first launch may need network access for plugins. The lockfile is versioned. Per-project dependencies and Arduino board packages remain separate.
 - Keep at least a terminal or launcher enabled on a fresh Hyprland session. Super+Q opens Kitty. Super+R and Super+Space open Rofi. The desktop GPU widget needs an existing NVIDIA driver. Laptop brightness control depends on hardware support. Configure network and power services for the host.
-- The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda and chatgpt-bin, which keep one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
+- The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda, which keeps one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
 - OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The hooks need the host's private files in `/etc/openrgb/` (Configuration.json, OpenRGB.json and profiles/industrial-minimalist.json); keep them in a separate private backup.
 - Server profile: Docker (service enabled, you join the `docker` group, log out and back in), SSH keys-only (refuses to apply until `~/.ssh/authorized_keys` is non-empty), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
 - Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It never runs sudo; pending package or system work shows up in a notification. For instant updates on a server, put an ntfy topic URL in `~/.config/dotfiles/ntfy` and the same URL in the repo's `NTFY_URL` Actions secret.

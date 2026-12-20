@@ -1,7 +1,0 @@
-name = "Brave browser"
-category = "Apps"
-variants = ["desktop", "laptop", "generic"]
-packages = []
-
-[extra.pacman]
-aur = ["brave-bin"]

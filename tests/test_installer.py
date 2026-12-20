@@ -107,7 +107,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_restore_profile_roots_even_without_file_changes(self):
         self.cli("--profile", "laptop", "--configs-only", answers="\n\n\n\ny\n")
-        self.cli("--profile", "laptop", "--configs-only", answers="4\n\n\n\n\ny\n")
+        self.cli("--profile", "laptop", "--configs-only", answers="3\n\n\n\n\ny\n")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
         self.assertNotIn("bash", data["roots"])
@@ -187,8 +187,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(plan.services, {"paccache.timer"})
         self.assertIn("pacman-contrib", plan.packages)
         policy = next(iter(plan.system.values())).read_text()
-        self.assertIn("-rk1 cuda chatgpt-bin", policy)
-        self.assertIn("-rk2 -i cuda,chatgpt-bin", policy)
+        self.assertIn("-rk1 cuda\n", policy)
+        self.assertIn("-rk2 -i cuda\n", policy)
 
     def verify_hypr(self):
         if shutil.which("Hyprland"):
@@ -283,7 +283,7 @@ class InstallerTests(unittest.TestCase):
     def test_menu_default_profile(self):
         self.cli("--configs-only", answers="3\n\n\n\n\ny\n")
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
-        self.assertFalse((self.home/".local/share/applications/discord.desktop").exists())
+        self.assertFalse((self.home/".config/openrgb").exists())
 
 
 class VariantAndArchTests(unittest.TestCase):
@@ -433,3 +433,34 @@ class DiffTests(unittest.TestCase):
         self.assertEqual([(i.kind, i.choices) for i in items], [("generated", "rs")])
         self.assertEqual(diff.run(plan, self.home, {}, ask=lambda *_: "l", out=lambda *_: None), 1)
         self.assertEqual(options.read_text(), "custom")
+
+
+class AppRemovalTests(unittest.TestCase):
+    setUp = InstallerTests.setUp
+    cli = InstallerTests.cli
+
+    def test_no_app_modules_left(self):
+        items = catalog()
+        self.assertFalse({"1password", "brave", "chatgpt", "mime", "discord", "spotify"} & items.keys())
+        self.assertNotIn("Apps", {v.get("category") for v in items.values()})
+
+    def test_saved_selection_forgets_deleted_modules(self):
+        self.cli("bash", "--configs-only")
+        state = self.home/".local/state/dotfiles/selection.json"
+        data = json.loads(state.read_text())
+        data["roots"].append("chatgpt")
+        data["options"]["chatgpt"] = []
+        state.write_text(json.dumps(data))
+        out = self.cli("--check", "--configs-only")
+        self.assertIn("dropped from the saved selection: chatgpt", out)
+
+    def test_extra_packages_file(self):
+        import main
+        cfg = self.home/".config/dotfiles"
+        cfg.mkdir(parents=True)
+        (cfg/"extra-packages.txt").write_text("# mine\nhtop\naur:brave-bin  # browser\n\n")
+        path, plain, extra = main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})
+        self.assertEqual((plain, extra), ({"htop"}, {("pacman", "aur"): {"brave-bin"}}))
+        (cfg/"extra-packages.txt").write_text("rm -rf /\n")
+        with self.assertRaisesRegex(ValueError, "not a package name"):
+            main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})

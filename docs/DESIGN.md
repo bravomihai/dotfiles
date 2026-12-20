@@ -369,7 +369,7 @@ The Pi is blocked on steps 2 and 3.
 | Variants as data or constant | constant `catalog.VARIANTS` | one place, validated against manifests |
 | Package maps keyed by `ID` or backend | both: `ID`, then `ID_LIKE`, then backend name | Ubuntu inherits Debian maps, per-distro overrides still possible |
 | Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
-| Backend-only modules | new `backends = [...]` key (paccache, chatgpt, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
+| Backend-only modules | new `backends = [...]` key (paccache, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
 | Host files vs real hostnames | `$DOTFILES_HOST` → `~/.config/dotfiles/host` → hostname | real machine names never enter the repo |
 | `[vars]` | rendered to `~/.config/dotfiles/vars.json`; nothing reads it yet | smallest useful step; templating still open |
 | Docker vs Podman | Docker | existing module, fixed |
@@ -383,3 +383,6 @@ The Pi is blocked on steps 2 and 3.
 | Auto-sync signer list | `.allowed_signers` read from the already-trusted `HEAD` | a fetched commit can't add its own key |
 | Nightly VM | manual `workflow_dispatch` only | Actions minutes; Fedora cloud image URL is version-pinned, so VM covers Debian and Arch |
 | arm64 CI | not done | Pi profile is tested on the Pi |
+| App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; apps go in a local `~/.config/dotfiles/extra-packages.txt` (`aur:` prefix for AUR) |
+| Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
+| Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--check` keep working after a module is removed |

@@ -1,5 +1,0 @@
-name = "Discord"
-category = "Apps"
-variants = ["desktop", "laptop", "generic"]
-arch = ["x86_64"]
-packages = ["discord"]

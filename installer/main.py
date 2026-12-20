@@ -110,6 +110,9 @@ def main():
     # Older plans recorded [] for a fixed, fully enabled Waybar.
     if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
         del previous["options"]["waybar"]
+    gone = forget_removed(previous, items)
+    if gone:
+        print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
     nav = menu.Navigation()
     return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host))
 
@@ -166,6 +169,28 @@ def restore_command(args, parser):
     restore.apply(home, run, remove, put_back)
     print("Done. The saved selection is unchanged; run --check to compare.")
     return 1 if conflicts else None
+
+
+def forget_removed(previous, items):
+    """Modules deleted from the repo vanish from the saved selection instead of breaking --sync/--check."""
+    gone = set()
+    for entry in [previous, *previous.get("others", {}).values()]:
+        if not entry:
+            continue
+        gone |= {m for m in entry.get("roots", []) if m not in items}
+        entry["roots"] = [m for m in entry.get("roots", []) if m in items]
+        for key in ("options", "preferences"):
+            gone |= set(entry.get(key, {})) - items.keys()
+            entry[key] = {k: v for k, v in entry.get(key, {}).items() if k in items}
+    return gone
+
+
+def extra_packages(home, env=None):
+    """Your own extra packages from ~/.config/dotfiles/extra-packages.txt (see bootstrap.parse_extra)."""
+    env = os.environ if env is None else env
+    path = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "dotfiles/extra-packages.txt"
+    plain, extra = bootstrap.parse_extra(path.read_text(), path) if path.is_file() else (set(), {})
+    return path, plain, extra
 
 
 def orphaned_services(items, plan, backend, skipped):
@@ -323,9 +348,16 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     todo = changes(plan, home)
     conflicts = [r for r in todo if present(home/r)]
     desktop = preferences.changes(plan.gsettings)
-    request = bootstrap.Packages(set(), set(), False, False)
+    request = bootstrap.Packages(set(), set(), False)
     system, services, groups, blocked, user_units = {}, set(), set(), {}, set()
     if not args.configs_only:
+        extras_file, extras, extras_sources = extra_packages(home)
+        if extras or extras_sources:
+            plan.packages |= extras
+            for source, names in extras_sources.items():
+                plan.extra.setdefault(source, set()).update(names)
+            listed = extras | {f"{s[1]}:{n}" for s, names in extras_sources.items() for n in names}
+            report(f"Extra packages from {extras_file}:", *sorted(listed))
         request = bootstrap.packages(plan, backend.installed(), backend, backend.index())
         for key, units in orphaned_services(items, plan, backend, request.skipped).items():
             report(f"Skipped services ({key} isn't installable here):", *sorted(units))

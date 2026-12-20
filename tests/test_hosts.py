@@ -32,9 +32,9 @@ class HostTests(unittest.TestCase):
         self.assertEqual(hosts.name({**env, "DOTFILES_HOST": "pi"}), "pi")
 
     def test_load_and_roots(self):
-        self.write("hosts/box.toml", 'profile = "desktop"\nextra = ["docker"]\nskip = ["chatgpt"]\n[vars]\nmonitors = ["DP-1"]\n')
+        self.write("hosts/box.toml", 'profile = "desktop"\nextra = ["docker"]\nskip = ["cuda"]\n[vars]\nmonitors = ["DP-1"]\n')
         host = hosts.load("box", PROFILES, self.tmp)
-        self.assertEqual(host.roots(["bash", "chatgpt"]), ["bash", "docker"])
+        self.assertEqual(host.roots(["bash", "cuda"]), ["bash", "docker"])
         self.assertIn('"DP-1"', host.render_vars()[Path(".config/dotfiles/vars.json")])
         self.assertIsNone(hosts.load("missing", PROFILES, self.tmp))
         self.assertIsNone(hosts.load("../etc", PROFILES, self.tmp))
