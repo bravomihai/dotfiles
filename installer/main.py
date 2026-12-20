@@ -309,8 +309,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         last = previous.get("profile") or previous.get("variant")
         if last not in profiles:
             # A guess only preselects; it never applies on its own.
-            last, rule = hosts.detect()
-            print(f"Suggested profile: {last} ({rule})")
+            last, _ = hosts.detect()
+            print(f"Suggested profile: {last}")
         profile = nav.select(
             "Profile", {name: name for name in profiles}, [last] if last in profiles else [], single=True)[0]
     if host and host.profile != (previous.get("profile") if replay else profile):
