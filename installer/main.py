@@ -434,6 +434,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         return
     todo = changes(plan, home)
     conflicts = [r for r in todo if present(home/r)]
+    if args.sync:
+        conflicts = [r for r in conflicts if r not in plan.generated or not restore.managed_generated(home, r)]
     desktop = preferences.changes(plan.gsettings)
     request = bootstrap.Packages(set(), set(), False)
     system, services, groups, user_units = {}, set(), set(), set()
@@ -520,6 +522,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         return
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
+    if args.sync and conflicts and os.environ.get("DOTFILES_AUTO_SYNC") == "1":
+        raise ValueError("Local changes require interactive --sync: " + ", ".join(map(str, conflicts)))
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")

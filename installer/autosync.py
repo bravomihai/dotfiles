@@ -12,6 +12,7 @@ import sys
 import tempfile
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import ROOT
 
 SIGNERS = ".allowed_signers"
@@ -74,27 +75,46 @@ def verify(rev):
 
 def sync():
     git("fetch", "--quiet")
-    upstream = "@{upstream}"
+    upstream = git("rev-parse", "@{upstream}").stdout.strip()
+    marker = REPO / git("rev-parse", "--git-path", "dotfiles-sync-pending").stdout.strip()
     counts = git("rev-list", "--left-right", "--count", f"HEAD...{upstream}").stdout.split()
-    ahead, behind = int(counts[0]), int(counts[1])
-    dirty = bool(git("status", "--porcelain", "--untracked-files=no").stdout.strip())
-    action, reason = decide(behind, ahead, dirty, behind and not dirty and not ahead and verify(upstream))
-    if action == "idle":
-        print(reason)
-        return 0
-    if action == "skip":
-        notify("dotfiles sync skipped", reason)
-        return 1
-    git("merge", "--ff-only", "--quiet", upstream)
+    ahead, behind = map(int, counts)
+    dirty = bool(git("status", "--porcelain").stdout.strip())
+    retry = marker.is_file() and marker.read_text().strip() == git("rev-parse", "HEAD").stdout.strip()
+    if retry and not behind:
+        if dirty or ahead:
+            notify("dotfiles sync skipped", "pending retry requires a clean checkout at the upstream tip")
+            return 1
+        reason = "retry after interrupted sync"
+    else:
+        action, reason = decide(behind, ahead, dirty, behind and not dirty and not ahead and verify(upstream))
+        if action == "idle":
+            print(reason)
+            return 0
+        if action == "skip":
+            notify("dotfiles sync skipped", reason)
+            return 1
+        # Record the verified commit before moving HEAD. Only retry that exact revision.
+        marker.write_text(upstream + "\n")
+        git("merge", "--ff-only", "--quiet", upstream)
     install = [str(REPO / "install.sh")]
-    applied = subprocess.run(install + ["--sync"], input="", capture_output=True, text=True)
+    applied = subprocess.run(install + ["--sync"], input="", capture_output=True, text=True,
+                             env={**os.environ, "DOTFILES_AUTO_SYNC": "1"})
     if applied.returncode:
         notify("dotfiles sync failed", (applied.stdout + applied.stderr).strip()[-500:])
         return 1
-    check = subprocess.run(install + ["--check"], input="", capture_output=True, text=True)
+    check = subprocess.run(install + ["--check"], input="", capture_output=True, text=True,
+                           env={**os.environ, "DOTFILES_NO_SUDO": "1"})
+    if check.returncode not in (0, 1) or (check.returncode and check.stderr.strip()):
+        notify("dotfiles check failed", (check.stdout + check.stderr).strip()[-500:])
+        return 1
     pending = [line.strip() for line in check.stdout.splitlines()
-               if line.startswith(("Missing packages", "System files:", "System services:", "Groups:"))
-               and line.split(":", 1)[1].strip()]
+               if line.startswith(("Missing packages", "Missing AUR:", "System files:", "System services:",
+                                   "User services:", "Groups:", "User setting:", "  create ", "  backup + replace "))
+               and (":" not in line or line.split(":", 1)[1].strip())]
+    if check.returncode and not pending:
+        pending.append("run ./install.sh --check for details")
+    marker.unlink()
     body = reason + ("; needs a manual run for: " + " | ".join(pending) if check.returncode and pending else "")
     notify("dotfiles synced", body)
     return 0
@@ -104,6 +124,6 @@ def sync():
 if __name__ == "__main__":
     try:
         sys.exit(sync())
-    except RuntimeError as error:
+    except (RuntimeError, OSError) as error:
         notify("dotfiles sync failed", str(error))
         sys.exit(1)

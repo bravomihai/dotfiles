@@ -13,6 +13,19 @@ def runs(home):
     return sorted(p for p in base.glob("install-*") if p.is_dir()) if base.is_dir() else []
 
 
+def managed_generated(home, rel):
+    """Only refresh a generated file whose last installed content is still intact."""
+    for run in reversed(runs(home)):
+        manifest = run / "manifest.json"
+        if not manifest.is_file():
+            return False
+        data = json.loads(manifest.read_text())
+        record = data["created"].get(str(rel))
+        if record and not data.get("restored"):
+            return "sha256" in record and unchanged(home / rel, record)
+    return False
+
+
 def describe(run):
     manifest = run / "manifest.json"
     if not manifest.is_file():

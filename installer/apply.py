@@ -167,7 +167,8 @@ def root_exists(dest):
     except FileNotFoundError:
         return False
     except PermissionError:
-        pass
+        if os.environ.get("DOTFILES_NO_SUDO") == "1":
+            return True
     probe = subprocess.run(["sudo", "-n", "sh", "-c", 'if [ -e "$1" ]; then echo yes; else echo no; fi', "sh", str(dest)],
                            capture_output=True, text=True)
     return probe.stdout.strip() != "no"

@@ -74,6 +74,31 @@ class SyncTests(unittest.TestCase):
             status = autosync.sync()
         return status, notify.call_args.args if notify.called else None
 
+    def test_service_entrypoint(self):
+        # Exercise the isolated interpreter exactly as systemd does, without touching a real remote.
+        shutil.copytree(ROOT / "installer", self.machine / "installer")
+        proc = subprocess.run([sys.executable, "-IB", self.machine / "installer/autosync.py"],
+                              capture_output=True, text=True, env=self.env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("up to date", proc.stdout)
+
+    def test_failed_apply_retries_without_another_push(self):
+        self.commit("good", "retry")
+        real = subprocess.run
+        with patch.object(autosync, "notify"), patch("autosync.subprocess.run") as run:
+            def fail_sync(cmd, **kwargs):
+                if cmd[-1] == "--sync":
+                    return subprocess.CompletedProcess(cmd, 1, "", "conflict")
+                return real(cmd, **kwargs)
+            run.side_effect = fail_sync
+            self.assertEqual(autosync.sync(), 1)
+        (self.machine / "file").write_text("local edit")
+        self.assertEqual(self.run_sync()[0], 1)
+        (self.machine / "file").write_text("retry")
+        self.assertEqual(self.run_sync()[0], 0)
+        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--check"])
+        self.assertEqual(self.run_sync(), (0, None))
+
     def test_signed_update_is_pulled_and_synced(self):
         self.commit("good", "second")
         status, note = self.run_sync()

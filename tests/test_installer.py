@@ -77,6 +77,21 @@ class InstallerTests(unittest.TestCase):
         for args in [("-i",), ("--profile", "desktop"), ("--variant", "desktop"), ("--check",)]:
             self.cli("--sync", *args, status=2)
 
+    def test_background_sync_refreshes_only_unedited_generated_files(self):
+        self.cli("nvim", "--configs-only")
+        self.env["DOTFILES_AUTO_SYNC"] = "1"
+        state = self.home / ".local/state/dotfiles/selection.json"
+        saved = json.loads(state.read_text())
+        saved["options"]["nvim"].remove("python")
+        state.write_text(json.dumps(saved))
+        path = self.home / ".config/nvim/dotfiles_options.lua"
+        old = path.read_bytes()
+        self.cli("--sync")
+        self.assertNotEqual(path.read_bytes(), old)
+        path.write_text("custom")
+        self.assertIn("Local changes", self.cli("--sync", status=1))
+        self.assertEqual(path.read_text(), "custom")
+
     def test_sync_protects_manual_edits(self):
         self.cli("nvim", "--configs-only")
         path = self.home/".config/nvim/dotfiles_options.lua"
