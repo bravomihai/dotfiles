@@ -6,14 +6,16 @@ One repo and one installer for a desktop, a laptop and a headless server. It ins
 
 ## Quick start
 
-You need Git, Python 3.11+ and sudo. Run as your regular user.
+You need Git, Python 3.11+ and sudo. Run as your regular user. Choose `stable` for machines that should receive updates after CI passes.
 
 ```bash
-git clone https://github.com/bravomihai/dotfiles.git ~/dotfiles
+git clone -b stable https://github.com/bravomihai/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 ./install.sh --dry-run
 ./install.sh
 ```
+
+For development, [fork the repository and work on `main`](docs/forking.md). On first install, auto-sync follows the checkout's upstream branch. [Add the signing keys you trust](docs/autosync.md#trust) to allow automatic updates.
 
 ## Docs
 

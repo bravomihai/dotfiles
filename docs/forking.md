@@ -4,10 +4,10 @@ How to make the repo yours. Everything under `~/.config/dotfiles/` is generated,
 
 ## 1. Fork and clone
 
-Fork on GitHub, then on your first machine:
+Fork on GitHub and use `main` on your development machine.
 
 ```bash
-git clone git@github.com:YOU/dotfiles.git ~/dotfiles
+git clone -b main git@github.com:YOU/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 git remote add upstream https://github.com/bravomihai/dotfiles.git
 ```
