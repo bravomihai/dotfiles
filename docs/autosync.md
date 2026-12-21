@@ -8,7 +8,10 @@ The `autosync` module installs a user timer (`dotfiles-sync.timer`) that runs tw
 
 ```mermaid
 flowchart LR
-    F["git fetch"] --> D{"behind, clean, not ahead,<br/>tip signed by a trusted key?"}
+    A{"Updates enabled?"} -->|no| B["Exit quietly"]
+    A -->|yes| C{"Trusted key configured?"}
+    C -->|no| E["Report missing key and fail"]
+    C -->|yes| F["git fetch"] --> D{"behind, clean, not ahead,<br/>tip signed by a trusted key?"}
     D -->|yes| P["git merge --ff-only"] --> S["install.sh --sync --json"] --> N["notify what's pending"]
     D -->|no| K["skip and notify why"]
 ```
@@ -19,7 +22,9 @@ flowchart LR
 - If a sync fails or its report is invalid, it retries the same commit on the next clean run.
 - Notifications go to the desktop (`notify-send`) and, if `notify` holds an ntfy topic URL, to your phone.
 
-On a headless machine, run `sudo loginctl enable-linger $USER` once so the timer runs without a login. Set `enabled = false` in `config.toml` to pause it.
+On a headless machine, run `sudo loginctl enable-linger $USER` once so the timer runs without a login. Set `enabled = false` under `[autosync]` in `config.toml` to pause updates. An existing timer can still wake the service, which then exits quietly.
+
+To stop the timer manually, run `systemctl --user stop dotfiles-sync.timer`. To keep it stopped across logins, run `systemctl --user disable --now dotfiles-sync.timer`. Start it again with `systemctl --user enable --now dotfiles-sync.timer`. A full install that includes `autosync` with `enabled = true` also enables the timer.
 
 ## Stable and main
 
@@ -42,9 +47,9 @@ Add one line per key you sign commits with, the public key as in its `.pub` file
 * namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… you@laptop
 ```
 
-Get the key with `cat ~/.ssh/id_ed25519.pub` on the machine you commit from, or copy it from your password manager's SSH key item. Then run `./install.sh` again to start the timer.
+Get the key with `cat ~/.ssh/id_ed25519.pub` on the machine you commit from, or copy it from your password manager's SSH key item.
 
-Auto-sync runs only while the file holds at least one valid key; comments and malformed lines don't count. Without one, the install works as usual, the timer stays off, and the installer and `--health` print the path and the line format.
+The timer runs even if the signer list is empty. If the file is missing or contains only comments, each scheduled attempt reports the problem and fails before fetching. Adding a key takes effect on the next run without reinstalling or restarting the timer. Removing the last key blocks updates again.
 
 This is why upstream changes must be merged locally with `git merge -S` and others' commits re-signed with `git cherry-pick -S` ([forking.md](forking.md#taking-upstream-changes)).
 

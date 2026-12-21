@@ -303,7 +303,7 @@ sequenceDiagram
 | Pi | daily poll |
 
 **Decisions.**
-- Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the user fills by hand; the installer only creates it with a comment when it is missing. The repository carries no signer list, so no commit, fetched or local, can add a signer. No valid key in it: the timer stays off and the installer and `--health` show the path and line format.
+- Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the user fills by hand; the installer only creates it with a comment when it is missing. The repository carries no signer list, so no commit, fetched or local, can add a signer. The timer stays active with an empty list. Each attempt fails before fetching, and the installer and `--health` show the path and line format.
 - Remote, branch and on/off come from `config.toml`; a checkout on another branch is skipped with a notification.
 - Dirty tree or diverged branch → skip and notify, never stash or reset.
 - Sync checks packages, `/etc`, services and groups without sudo. It returns manual actions as structured data even when the user settings were already current. A failed verification or malformed result keeps the retry marker.
@@ -376,7 +376,7 @@ The Pi is blocked on steps 2 and 3.
 | Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
-| Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, filled by the user only (the installer creates it with a comment), never read from the repository; no valid key, no timer | a commit can't add a signer, a machine that never commits needs no signing key, and nothing trusts a key behind the user's back |
+| Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, filled by the user only (the installer creates it with a comment), never read from the repository; the timer runs independently of the signer list | a commit can't add a signer, a machine that never commits needs no signing key, and nothing trusts a key behind the user's back |
 | VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
 | arm64 CI | not done | Pi profile is tested on the Pi |
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; the installer installs only what modules need, and personal apps are the user's job (no extra-packages list, no `packages` in profiles) |

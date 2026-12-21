@@ -4,7 +4,7 @@ How to run the installer and look after a machine afterwards. Profiles, variants
 
 ## Before the first run
 
-Start from an installed system with networking, a regular user and sudo. Install Git and Python 3.11+ with your package manager and clone into `~/dotfiles`: the auto-sync units expect that path. If you want auto-sync, set up commit signing first ([forking.md](forking.md#2-set-up-commit-signing)).
+Start from an installed system with networking, a regular user and sudo. Install Git and Python 3.11+ with your package manager and clone into `~/dotfiles`: the auto-sync units expect that path. For auto-sync, [list the public keys you trust](autosync.md#trust). Until you add one, the timer runs and each update attempt fails.
 
 `./install.sh` installs nothing itself. Without Python 3.11+ it prints the install command for your distro and stops. Run it as your regular user from a checkout you trust, and read system files and package recipes before you approve them.
 
