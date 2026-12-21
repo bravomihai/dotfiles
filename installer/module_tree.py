@@ -47,7 +47,7 @@ class Scrollable:
 
 class ModuleTree(Scrollable):
     def __init__(self, items, variant, available, defaults, saved=None, grouped=False):
-        self.items = {k: {**v, "options": options_for(v, variant)} for k, v in items.items()}
+        self.items = {k: {**v, "options": options_for(v, variant, items=items)} for k, v in items.items()}
         self.variant = variant
         self.available = list(available)
         self.chosen = set(defaults)

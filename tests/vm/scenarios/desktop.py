@@ -167,8 +167,7 @@ def run():
     wm = "hyprland" if "hyprland" in available else "sway"
     look = ["hypr-look", "hypr-animations"] if wm == "hyprland" else []
     wanted = ["bash", "git", "nvim", "gtk", "qt", "waybar", "mako", "docker", wm, *look]
-    # Named modules fail loudly when unusable, so leave out what this distro can't run, as a profile would
-    # (the Waybar module needs networkmanager-dmenu, which Debian and Fedora don't package).
+    # Named modules fail loudly when unusable, so leave out what this distro can't run, as a profile would.
     import catalog
     import main
     backend = bootstrap.detect()
@@ -177,8 +176,11 @@ def run():
     catalog.INSTALLABLE = lambda package, names: bootstrap.installable(backend, package, names, installed, available)
     items = catalog.catalog()
     usable = [m for m in wanted if main.usable(items, m, "generic")]
-    assert {"bash", "git", "nvim", "docker", wm} <= set(usable), usable
+    assert {"bash", "git", "nvim", "docker", "waybar", wm} <= set(usable), usable
     install("--variant", "generic", *usable)
+    # Without networkmanager-dmenu (Debian, Fedora) the network widget opens nmtui instead of the rofi menu.
+    click = json.loads((HOME / ".config/waybar/layout.jsonc").read_text())["network"]["on-click"]
+    assert ("toggle-network-menu" in click) == ("networkmanager-dmenu" in available), click
     assert compositor(HOME) == wm
     if DISTRO == "arch":
         cmd("sudo", "-n", "pacman", "-S", "--needed", "--noconfirm", "mesa", "libnotify", "grim",

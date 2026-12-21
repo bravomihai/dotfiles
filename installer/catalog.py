@@ -270,13 +270,19 @@ def substitute(roots, usable, items):
     return result
 
 
-def options_for(item, variant, machine=None, *, check_packages=True):
+def options_for(item, variant, machine=None, *, check_packages=True, items=None):
+    """The options offered here. With items, an option that needs a module this machine can't run is hidden too,
+    the same way as one whose packages are missing (e.g. a helper a distro doesn't package)."""
+    def module_ok(name):
+        spec = (items or {}).get(name)
+        return spec is None or available(spec, variant, machine, core=spec.get("core", []) if check_packages else [],
+                                         names=spec.get("package_names", {}))
     result = {}
     for key, spec in item.get("options", {}).items():
         parent = key.rpartition(".")[0]
         if (not parent or parent in result) and available(
                 spec, variant, machine, core=spec.get("packages", []) if check_packages else [],
-                names=item.get("package_names", {})):
+                names=item.get("package_names", {})) and all(map(module_ok, spec.get("modules", []))):
             result[key] = spec
     return result
 
@@ -379,7 +385,7 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         visiting.append(key)
         base = root / "modules" / key
         extra = base / "variants" / variant
-        options = options_for(item, variant, machine)
+        options = options_for(item, variant, machine, items=items)
         active = [k for k, v in options.items() if v.get("default", True)]
         if choose and options:
             active = choose(key, options, active)

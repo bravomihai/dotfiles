@@ -46,8 +46,17 @@ tooltip-format-ethernet = "Ethernet \u00b7 {ifname}"
 format-wifi = "{signalStrength}%"
 format-disconnected = "Offline"
 
+# Every distro: open NetworkManager's text UI in a terminal. Where the rofi menu below is also on, it wins
+# (it comes later), so this only shows where networkmanager-dmenu isn't packaged, e.g. Debian and Fedora.
+[options."network.settings"]
+name = "Network settings on click (nmtui)"
+packages = ["networkmanager", "nmtui"]
+modules = ["kitty"]
+[options."network.settings".config]
+on-click = "kitty --class nmtui -e nmtui"
+
 [options."network.menu"]
-name = "Network menu on click"
+name = "Network menu on click (rofi)"
 modules = ["networkmanager-dmenu"]
 [options."network.menu".config]
 on-click = "\"$HOME/.config/waybar/scripts/toggle-network-menu.sh\""
@@ -100,11 +109,18 @@ name = "System tray"
 widget = "tray"
 position = "right"
 
+[package_names.pacman]
+nmtui = "networkmanager"
+
 [package_names.debian]
+networkmanager = "network-manager"
+nmtui = "network-manager"
 woff2-font-awesome = "fonts-font-awesome"
 ttf-dejavu = "fonts-dejavu"
 procps-ng = "procps"
 
 [package_names.fedora]
+networkmanager = "NetworkManager"
+nmtui = "NetworkManager-tui"
 woff2-font-awesome = "fontawesome-fonts-all"
 ttf-dejavu = "dejavu-sans-fonts"

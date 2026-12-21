@@ -348,8 +348,9 @@ class InlineTreeTests(unittest.TestCase):
         self.focus("hyprland", ".bar", ".network", ".network.menu")
         tree.handle(32, 10)
         self.assertNotIn("networkmanager-dmenu", tree.plan.modules)
-        for key in ("rofi", "kitty"):
-            self.assertEqual(set(tree.plan.required_by[key]), {"hyprland"})
+        self.assertEqual(set(tree.plan.required_by["rofi"]), {"hyprland"})
+        # The nmtui fallback still opens in Kitty.
+        self.assertEqual(set(tree.plan.required_by["kitty"]), {"hyprland", "waybar"})
         self.focus("hyprland", ".bar", ".network")
         tree.handle(32, 10)
         self.assertFalse(tree.rows[tree.cursor].children)

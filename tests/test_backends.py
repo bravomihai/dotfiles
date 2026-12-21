@@ -1,4 +1,5 @@
 """Backend selection and package translation. Nothing here runs a package manager."""
+import json
 from pathlib import Path
 import sys
 import subprocess
@@ -211,6 +212,21 @@ class CoreAndViewTests(unittest.TestCase):
         self.assertNotIn("hypr-look", roots)
         self.use(self.index | {"sway", "hyprland"})
         self.assertNotIn("sway", substitute(wanted, lambda key: main.usable(items, key, "laptop"), items))
+
+    def test_waybar_keeps_a_network_click_where_the_rofi_menu_is_missing(self):
+        import main
+        items = catalog()
+        self.use(self.index | {"waybar", "network-manager", "kitty", "rofi", "fonts-font-awesome", "fonts-dejavu"})
+        self.assertTrue(main.usable(items, "waybar", "laptop"))
+        plan = resolve(items, ["waybar"], "laptop")
+        self.assertIn("network.settings", plan.modules["waybar"])
+        self.assertNotIn("network.menu", plan.modules["waybar"])
+        self.assertNotIn("networkmanager-dmenu", plan.modules)
+        bar = json.loads(plan.generated[Path(".config/waybar/layout.jsonc")])
+        self.assertEqual(bar["network"]["on-click"], "kitty --class nmtui -e nmtui")
+        self.use(self.index | {"waybar", "network-manager", "kitty", "rofi", "networkmanager-dmenu", "nm-connection-editor"})
+        bar = json.loads(resolve(items, ["waybar"], "laptop").generated[Path(".config/waybar/layout.jsonc")])
+        self.assertIn("toggle-network-menu.sh", bar["network"]["on-click"])
 
     def test_device_gated_module_hides_without_the_device(self):
         from catalog import available

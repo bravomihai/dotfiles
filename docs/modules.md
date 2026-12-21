@@ -176,7 +176,8 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | RAM (`memory`) | on | all | – |
 | GPU (`gpu`) | on | `desktop` | – |
 | Network indicator (`network`) | on | all | – |
-| Network menu on click (`network.menu`) | on | all | module `networkmanager-dmenu` |
+| Network settings on click (nmtui) (`network.settings`) | on | all | `networkmanager`, `nmtui`, module `kitty` |
+| Network menu on click (rofi) (`network.menu`) | on | all | module `networkmanager-dmenu` |
 | Audio (`audio`) | on | all | – |
 | Scroll to change volume (`audio.scroll`) | on | all | – |
 | Right-click to mute (`audio.mute`) | on | all | `wireplumber` |
