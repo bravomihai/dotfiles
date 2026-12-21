@@ -1,2 +1,21 @@
-[include]
-    path = ~/.gitconfig.local
+# Managed by ~/dotfiles (git): shared defaults and aliases only.
+# Name, email and signing belong in your own ~/.gitconfig. Git reads that file after this one, so it wins.
+[init]
+	defaultBranch = main
+[pull]
+	ff = only
+[push]
+	autoSetupRemote = true
+[fetch]
+	prune = true
+[rebase]
+	autoStash = true
+[merge]
+	conflictStyle = zdiff3
+[diff]
+	algorithm = histogram
+[alias]
+	st = status --short --branch
+	lg = log --oneline --graph --decorate
+	last = log -1 --stat
+	amend = commit --amend --no-edit

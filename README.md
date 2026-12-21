@@ -292,7 +292,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 
 ## Prerequisites and boundaries
 
-- Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your existing `~/.gitconfig` or private `~/.gitconfig.local`. Bash sources optional `~/.config/bash/local.sh`.
+- Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your own `~/.gitconfig`. The Git module only links shared defaults and aliases to `~/.config/git/config`, which Git reads first, and never touches `~/.gitconfig`. Bash sources optional `~/.config/bash/local.sh`.
 - Use Neovim with native `vim.pack` support. The first launch may need network access for plugins. The lockfile is versioned. Per-project dependencies and Arduino board packages remain separate.
 - Hyprland's own features are what it starts and binds: terminal, launcher, starting Waybar, notifications, idle and lock, clipboard, screenshots, emoji, media. How things look is the Appearance section, each piece optional: Dark theme (GTK apps), Dark theme (Qt apps), Window look (gaps, borders, rounding, blur), Animations, Bar (Waybar layout and widgets) and Notifications (Mako). Leave one out and that part runs with the program's own defaults; `hyprland.lua` loads `appearance.lua`, `animations.lua` and `qt.lua` only when they are installed. Saved selections from before this split keep everything they installed.
 - Node.js offers pnpm as an option (off by default; not packaged on Debian, so hidden there).

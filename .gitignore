@@ -5,4 +5,3 @@ __pycache__/
 *.swo
 *~
 .env
-.gitconfig.local

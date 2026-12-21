@@ -570,6 +570,18 @@ class AppRemovalTests(unittest.TestCase):
             self.assertNotIn("packages", tomllib.loads(path.read_text()), path)
 
 
+class GitModuleTests(unittest.TestCase):
+    def test_shared_defaults_only(self):
+        plan = resolve(catalog(), ["git"], "generic")
+        self.assertEqual(set(plan.links), {Path(".config/git/config")})
+        text = (ROOT / "modules/git/home/.config/git/config").read_text()
+        self.assertNotIn("[include", text)
+        self.assertNotIn("[user]", text)
+        self.assertNotIn("signingkey", text.lower())
+        if shutil.which("git"):
+            subprocess.run(["git", "config", "--file", ROOT / "modules/git/home/.config/git/config", "--list"],
+                           check=True, capture_output=True)
+
 class AppearanceSplitTests(unittest.TestCase):
     def test_hyprland_starts_waybar_without_its_look(self):
         plan = resolve(catalog(), ["hyprland"], "desktop")
