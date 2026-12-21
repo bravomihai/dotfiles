@@ -31,17 +31,20 @@ class Backend:
     # os-release ID, then ID_LIKE entries, then the backend name: lookup order for name maps.
     keys: tuple = ()
 
-    def installed(self):
-        lines = subprocess.check_output(self.installed_cmd, text=True).splitlines()
+    def installed(self, timeout=None):
+        lines = subprocess.check_output(self.installed_cmd, text=True, timeout=timeout).splitlines()
         if self.name == "apt":
             # dpkg keeps removed-but-configured packages; only "ii" means installed.
             return {line.split()[1] for line in lines if line.startswith("ii ")}
         return set(lines)
 
-    def index(self):
+    def index(self, cache_only=False):
         """Installable names, or None when the index can't be read (then nothing is skipped)."""
         try:
-            proc = subprocess.run(self.index_cmd, capture_output=True, text=True, timeout=300)
+            cmd = self.index_cmd
+            if cache_only and self.name == "dnf":
+                cmd = ("dnf", "--cacheonly", *cmd[1:])
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15 if cache_only else 300)
         except (OSError, subprocess.TimeoutExpired):
             return None
         if proc.returncode:

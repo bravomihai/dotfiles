@@ -85,7 +85,13 @@ def main():
     mode.add_argument("--adopt", metavar="PATH", help="copy ~/PATH into a new module and link it back (never commits)")
     mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
+    mode.add_argument("--doctor", action="store_true", help="diagnose the installation without changing it")
+    parser.add_argument("--json", action="store_true", help="machine-readable --doctor report")
     args = parser.parse_intermixed_args()
+    if args.doctor:
+        return doctor_command(args, items, profiles, parser)
+    if args.json:
+        parser.error("--json requires --doctor")
     if args.sync:
         if args.interactive or args.variant or args.profile:
             parser.error("--sync uses the saved selection and variant. Omit -i, --variant and --profile.")
@@ -121,15 +127,7 @@ def main():
             backend, package, names, source, *inventory())
     home = Path.home().resolve()
     state = state_dir(home) / "selection.json"
-    previous = json.loads(state.read_text()) if state.is_file() else {}
-    # Older plans recorded [] for a fixed, fully enabled Waybar.
-    if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
-        del previous["options"]["waybar"]
-    upgrade_selection(previous)
-    for entry in [previous, *previous.get("others", {}).values()]:
-        if entry.get("profile"):
-            entry["profile"] = hosts.profile_name(entry["profile"], profiles)
-    gone = forget_removed(previous, items)
+    previous, gone = load_selection(state, profiles, items)
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
     nav = menu.Navigation()
@@ -142,6 +140,108 @@ def main():
     with progress.quiet_console() if early else contextlib.nullcontext():
         return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
                                          inventory))
+
+
+def load_selection(state, profiles, items):
+    previous = json.loads(state.read_text()) if state.is_file() else {}
+    # Older plans recorded [] for a fixed, fully enabled Waybar.
+    if previous.get("version", 1) == 1 and previous.get("options", {}).get("waybar") == []:
+        del previous["options"]["waybar"]
+    upgrade_selection(previous)
+    for entry in [previous, *previous.get("others", {}).values()]:
+        if entry.get("profile"):
+            entry["profile"] = hosts.profile_name(entry["profile"], profiles)
+    gone = forget_removed(previous, items)
+    return previous, gone
+
+
+def doctor_command(args, items, profiles, parser):
+    import doctor
+    if args.interactive or args.dry_run or args.list or args.configs_only:
+        parser.error("--doctor is a read-only mode. Omit -i, --dry-run, --list and --configs-only.")
+    if args.profile and (args.variant or args.modules):
+        parser.error("--doctor accepts a profile or individual modules")
+    if args.variant and not args.modules:
+        parser.error("--doctor --variant requires module names")
+    if unknown := set(args.modules) - items.keys():
+        parser.error("unknown modules: " + ", ".join(sorted(unknown)))
+    report = doctor.Report()
+    backend = bootstrap.detect()
+    inventory = doctor.machine(report, backend)
+    catalog_module.BACKEND = backend.name if backend else "none"
+    if inventory:
+        catalog_module.INSTALLABLE = lambda pkg, names: bootstrap.installable(backend, pkg, names, *inventory)
+    home = Path.home().resolve()
+    try:
+        previous, gone = load_selection(state_dir(home) / "selection.json", profiles, items)
+        if previous and (not previous.get("roots") or previous.get("variant") not in VARIANTS):
+            raise ValueError("invalid active selection")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        report.add("system.selection", "fail", "Unreadable or invalid saved selection.",
+                   "Inspect selection.json and reapply your intended selection.")
+        previous, gone = {}, set()
+    try:
+        profile = args.profile
+        scoped = bool(args.modules)
+        replay = not profile and not scoped
+        if replay and previous:
+            profile = previous.get("profile")
+            if profile and profile not in profiles:
+                report.add("system.profile", "warn", "Saved profile no longer exists.",
+                           "Choose a current profile in ./install.sh.")
+        if replay and gone:
+            report.add("system.retired", "warn", "Retired modules " + ", ".join(sorted(gone)),
+                       "Review the saved selection in ./install.sh.")
+        host = hosts.load(hosts.name(), profiles) if not scoped else None
+        if replay and not previous:
+            if host:
+                profile, replay = host.profile, False
+            else:
+                report.add("system.scope", "skip", "No saved installation or host mapping.",
+                           "Pass --profile NAME or a module to inspect its defaults.")
+                report.attempt("services.units", doctor.services, catalog_module.Plan("generic"), False)
+                return report.finish(args.json)
+        if host and host.profile != profile:
+            host = None
+        if replay or scoped:
+            variant = args.variant or previous.get("variant", "generic")
+            roots = args.modules if scoped else previous["roots"]
+            saved = selection_for(previous, variant).get("options", {})
+            choose = replay_options(saved)
+        else:
+            preset = profiles[profile]
+            variant = preset["variant"]
+            roots = preset["modules"]
+            if host:
+                roots = host.roots(roots)
+            choose = None
+        if variant not in VARIANTS:
+            raise ValueError("Invalid variant")
+        if not scoped:
+            unavailable = [key for key in roots if not usable(items, key, variant)]
+            roots = [key for key in roots if key not in unavailable]
+            if unavailable:
+                report.add("system.unavailable_modules", "warn" if replay else "skip",
+                           "Unavailable here " + ", ".join(unavailable), "Review module requirements.")
+        if not roots:
+            raise ValueError("No compatible modules")
+        plan = resolve(items, roots, variant, choose)
+        if host:
+            plan.generated.update(host.render_vars())
+        initramfs.add_files(plan, items, initramfs.detect(), ROOT)
+        report.scope = dict(profile=profile, variant=variant, modules=list(plan.modules),
+                            source="modules" if scoped else "saved" if replay else "profile")
+        report.add("system.scope", "ok", f"{profile or ', '.join(roots)} ({variant}) · {len(plan.modules)} modules")
+        if choose:
+            stale = [f"{k}.{opt}" for k, active in plan.modules.items() for opt in saved.get(k, []) if opt not in active]
+            if stale:
+                report.add("system.options", "warn", "Unavailable saved options " + ", ".join(stale),
+                           "Review the module features in ./install.sh.")
+        doctor.inspect(report, plan, home, backend, inventory, scoped)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
+        report.add("system.plan", "fail", f"Cannot resolve the selected modules ({error}).",
+                   "Review the profile, host mapping and variant with ./install.sh --dry-run.")
+    return report.finish(args.json)
 
 
 def adopt_command(args, parser, items):
