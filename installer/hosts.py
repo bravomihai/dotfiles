@@ -1,9 +1,7 @@
-"""Which profile a machine gets: hosts/<name>.toml, else a hardware guess.
+"""Which profile a machine gets on its first run: hosts/<name>.toml, else a hardware guess.
 
-The host name comes from $DOTFILES_HOST, then a one-word local file
-($XDG_CONFIG_HOME/dotfiles/host), then the system hostname. The local file
-lets a machine use hosts/desktop.toml without its real hostname ever
-appearing in the repo.
+The name comes from $DOTFILES_HOST, then the system hostname. After the first run the profile
+lives in ~/.config/dotfiles/config.toml, so host files only matter for a machine's first install.
 """
 from dataclasses import dataclass, field
 import os
@@ -51,10 +49,6 @@ def name(env=None):
     env = os.environ if env is None else env
     if env.get("DOTFILES_HOST"):
         return env["DOTFILES_HOST"]
-    config = Path(env.get("XDG_CONFIG_HOME") or Path(env.get("HOME", "~")).expanduser() / ".config")
-    pointer = config / "dotfiles/host"
-    if pointer.is_file():
-        return pointer.read_text().strip()
     return platform.node().split(".")[0]
 
 

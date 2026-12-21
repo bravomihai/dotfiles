@@ -237,13 +237,9 @@ The installer sets up the system, not your apps. It installs only what the selec
 
 ## Which profile a machine gets
 
-Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes from `$DOTFILES_HOST`, then the one-word file `~/.config/dotfiles/host`, then the hostname. The shipped host names `desktop`, `laptop` and `pi` select `blackpearl`, `silentmary` and `dutchman` respectively. The `vm` test host also uses `dutchman`. For example, to select `blackpearl` without changing the system hostname, run the following.
+The profile is this machine's choice, kept in `~/.config/dotfiles/config.toml` (see below). On the first run, before that file exists, `hosts/<name>.toml` can preselect one: the name comes from `$DOTFILES_HOST`, then the hostname. The shipped host names `desktop`, `laptop` and `pi` select `blackpearl`, `silentmary` and `dutchman`, and the `vm` test host also uses `dutchman`. Without a host file the menu suggests a profile from the hardware and you pick one. `./install.sh --profile NAME` switches later.
 
-```bash
-mkdir -p ~/.config/dotfiles && echo desktop > ~/.config/dotfiles/host
-```
-
-A host file sets `profile`, adds `extra` modules and removes `skip` modules. To use your own profile automatically, create `hosts/<name>.toml` with `profile = "my-workstation"` and put `<name>` in the local host file.
+A host file sets `profile`, adds `extra` modules and removes `skip` modules.
 
 Without a host file the menu remembers the previous selection. On first use it suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older saved selections and `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
 
@@ -272,7 +268,7 @@ Each check has an `id`, `status`, `message` and optional remedy in `fix`. A `war
 
 | Command | What it does |
 | --- | --- |
-| `./install.sh --diff --dry-run` | Exit 1 if anything differs. Also notes missing optional local files such as `~/.gitconfig.local` without changing the exit code |
+| `./install.sh --diff --dry-run` | Exit 1 if anything differs |
 | `./install.sh --diff` | A unified diff per drifted link, option file and `/etc` file. In a terminal, choose keep repo, keep local (copied into the module) or skip per item |
 | `./install.sh --restore --list` | Earlier runs, newest last |
 | `./install.sh --restore [RUN] --dry-run` | Preview undoing a run (default: the latest) |
@@ -292,7 +288,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 
 ## Prerequisites and boundaries
 
-- Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your own `~/.gitconfig`. The Git module only links shared defaults and aliases to `~/.config/git/config`, which Git reads first, and never touches `~/.gitconfig`. Bash sources optional `~/.config/bash/local.sh`.
+- Keep the standard XDG configuration location under `~/.config`. Symlinked parent directories are rejected. Keep Git identity and signing settings in your own `~/.gitconfig`. The Git module only links shared defaults and aliases to `~/.config/git/config`, which Git reads first, and never touches `~/.gitconfig`. There are no `.local` override files: per-machine values are settings in your profile, and anything else of yours stays in files the installer doesn't manage.
 - Use Neovim with native `vim.pack` support. The first launch may need network access for plugins. The lockfile is versioned. Per-project dependencies and Arduino board packages remain separate.
 - Hyprland's own features are what it starts and binds: terminal, launcher, starting Waybar, notifications, idle and lock, clipboard, screenshots, emoji, media. How things look is the Appearance section, each piece optional: Dark theme (GTK apps), Dark theme (Qt apps), Window look (gaps, borders, rounding, blur), Animations, Bar (Waybar layout and widgets) and Notifications (Mako). Leave one out and that part runs with the program's own defaults; `hyprland.lua` loads `appearance.lua`, `animations.lua` and `qt.lua` only when they are installed. Saved selections from before this split keep everything they installed.
 - Node.js offers pnpm as an option (off by default; not packaged on Debian, so hidden there).

@@ -15,6 +15,3 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
-if [[ -f ~/.config/bash/local.sh ]]; then
-    source ~/.config/bash/local.sh
-fi

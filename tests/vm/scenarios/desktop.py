@@ -34,9 +34,8 @@ def wait_for(predicate, label, timeout=45):
 
 
 def session():
-    local = HOME / ".config/bash/local.sh"
-    local.parent.mkdir(exist_ok=True)
-    local.write_text("""if [[ $(tty) == /dev/tty1 ]]; then
+    # Guest-only: the autologin shell on tty1 starts the session (login shells read /etc/profile.d).
+    cmd("sudo", "-n", "tee", "/etc/profile.d/zz-lab-hyprland.sh", data="""if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = tester ]; then
     export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1 WLR_RENDERER_ALLOW_SOFTWARE=1
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
     exec start-hyprland >"$HOME/hypr.log" 2>&1

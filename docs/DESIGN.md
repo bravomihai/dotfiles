@@ -27,7 +27,7 @@ flowchart LR
 | Profile choice | `--profile`, else menu with the last profile preselected | No per-host config, no auto-detect |
 | Home deploy | `deploy_home` backs up conflicts to `backups/install-*` and tracks them in the local `saved` dict, rolls back on failure | No way to undo a successful run |
 | Drift | `--diff --dry-run` exits 1 for pending changes | Use `--diff` in a terminal to resolve file differences |
-| Secrets | README says keep identity in `~/.gitconfig.local` by hand | Fine as is; §8 just writes down the rule |
+| Secrets | README says keep identity in `~/.gitconfig.local` by hand | Replaced: §8 has no secrets mechanism and no local override files |
 | OpenRGB | `modules/openrgb` ships an mkinitcpio hook hardcoding `i2c_piix4`; profile lives only in `/etc/openrgb` | AMD + mkinitcpio only, profile not in repo, activation manual |
 | Docker | `modules/docker` installs `docker`, `docker-compose` only | Service not enabled, user not in `docker` group |
 | Tests | `tests/test_installer.py`, `test_bootstrap.py`, `test_menu.py` (pytest, ~60 tests) | Not run in CI, no distro/VM coverage |
@@ -231,17 +231,14 @@ Use `--diff --dry-run` for read-only inspection. `--sync` verifies the user sett
 
 ## 8. Secrets
 
-**What.** Secrets stay out of the repo and out of the installer. Modules only point at optional local files that the user creates by hand, the way it already works today: git reads `~/.gitconfig.local`, bash sources `~/.config/bash/local.sh`.
+**What.** No secrets mechanism at all. The repo and the installer hold no secrets and point at no secret files. Git identity and signing live in the user's own `~/.gitconfig`, which no module touches; the Git module ships only shared defaults in `~/.config/git/config`.
 
-**Why.** Forcing a password manager on whoever uses this repo is overkill, and a brand-new machine won't have one installed anyway. Writing a local file by hand takes a minute.
+**Why.** A secret file the installer knows about is a second, invisible configuration. Forcing a password manager on whoever uses this repo is overkill.
 
 **Decisions.**
-- No password-manager integration for now (no `op inject`, no templates).
-- The installer never creates, reads or backs up into the repo anything from those local files. `--adopt` (§4) refuses them.
-- A module may ship a `*.example` file showing which keys to fill in; copying it is up to the user.
-
-**Open questions.**
-- Later, maybe: optional password-manager rendering. Out of scope for now.
+- No `.local` override files anywhere (`~/.gitconfig.local`, `~/.config/bash/local.sh` and `local_files` are gone). Per-machine values are profile settings; the machine's own choices are `~/.config/dotfiles/config.toml`.
+- The installer writes only two local files of its own: `config.toml` and `allowed_signers`, both outside the repo.
+- `--adopt` (§4) still refuses secret-looking names and everything in `ignore.toml`.
 
 ## 9. CI and testing
 
@@ -356,12 +353,11 @@ The Pi is blocked on steps 2 and 3.
 | Package maps keyed by `ID` or backend | both: `ID`, then `ID_LIKE`, then backend name | Ubuntu inherits Debian maps, per-distro overrides still possible |
 | Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
 | Backend-only modules | new `backends = [...]` key (paccache, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
-| Host files vs real hostnames | `$DOTFILES_HOST` → `~/.config/dotfiles/host` → hostname | real machine names never enter the repo |
+| Host files vs real hostnames | `$DOTFILES_HOST` → hostname, first run only; `config.toml` keeps the profile afterwards | the pointer file was a hand-made local file; the menu now records the choice |
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
 | Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
-| `--diff` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
 | Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, written once from the machine's own SSH `user.signingkey`, never read from the repository; no key, no timer | a commit can't add a signer, and a fork trusts its owner's key without editing a tracked file |

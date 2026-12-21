@@ -36,8 +36,7 @@ def known(items, root=ROOT):
         base = root / "modules" / key
         folders = [base, *(base / "variants").glob("*")]
         rels = [rel for folder in folders for rel, _ in files(folder / "home")]
-        rels += [Path(item[t]) for t in ("settings", "layout") if t in item]
-        rels += [Path(r) for r in item.get("local_files", [])]
+        rels += [Path(item[t]) for t in ("values", "layout") if t in item]
         for rel in rels:
             result.add(entry(rel))
     return result
@@ -78,7 +77,6 @@ def refusals(home, rel, items, root=ROOT):
     reasons = []
     if matches(rel, ignored(root)):
         reasons.append(f"{rel} is in ignore.toml")
-    local = {r for item in items.values() for r in item.get("local_files", [])}
     source = home / rel
     paths = [source] if source.is_file() else sorted(p for p in source.rglob("*"))
     regular = [p for p in paths if p.is_file() and not p.is_symlink()]
@@ -91,8 +89,6 @@ def refusals(home, rel, items, root=ROOT):
             continue
         if not path.is_file():
             continue
-        if str(sub) in local:
-            reasons.append(f"{sub} is a local-only file")
         if any(fnmatch.fnmatch(path.name.lower(), p) for p in SECRET_NAMES):
             reasons.append(f"{sub} has a secret-looking name")
         size = path.stat().st_size

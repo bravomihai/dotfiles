@@ -21,7 +21,6 @@ class AdoptTests(unittest.TestCase):
         (self.root / "modules").mkdir(parents=True)
         shutil.copy(ROOT / "ignore.toml", self.root)
         shutil.copytree(ROOT / "modules/git", self.root / "modules/git")
-        shutil.copytree(ROOT / "modules/bash", self.root / "modules/bash")
         (self.home / ".config").mkdir(parents=True)
 
     def write(self, rel, text):
@@ -66,12 +65,9 @@ class AdoptTests(unittest.TestCase):
                     adopt.adopt(self.home, Path(".config/app"), self.root)
                 self.assertFalse((self.root / "modules/app").exists())
 
-    def test_refuses_ignored_local_and_symlinked(self):
+    def test_refuses_ignored_and_symlinked(self):
         self.write(".ssh/config", "Host x\n")
         self.assertIn(".ssh is in ignore.toml", adopt.refusals(self.home, Path(".ssh"), catalog(self.root), self.root))
-        self.write(".config/bash/local.sh", "export X=1\n")
-        self.assertTrue(any("local-only" in r for r in
-                            adopt.refusals(self.home, Path(".config/bash/local.sh"), catalog(self.root), self.root)))
         self.write(".config/linky/real", "x")
         (self.home / ".config/linky/link").symlink_to(self.home / ".config/linky/real")
         self.assertTrue(any("symlink" in r for r in

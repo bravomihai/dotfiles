@@ -1,2 +1,2 @@
-# Point a machine here with: echo pi > ~/.config/dotfiles/host
+# A machine named pi (or DOTFILES_HOST=pi) starts with this profile on its first run.
 profile = "dutchman"

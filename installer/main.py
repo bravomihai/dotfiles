@@ -640,11 +640,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.", keep=True)
     packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signer)
-    if args.diff:
-        # Hint only: hand-written local files are optional and never change the exit code.
-        for rel, module in sorted(plan.local_files.items()):
-            if not (home / rel).exists():
-                report(f"Note: optional ~/{rel} ({module}) not found", keep=True)
     if short:
         # Clear what a menu left below the cursor (consoles without an alternate screen keep it).
         print("\x1b[J", end="")

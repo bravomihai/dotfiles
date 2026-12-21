@@ -1,2 +1,2 @@
-# Point a machine here with: echo laptop > ~/.config/dotfiles/host
+# A machine named laptop (or DOTFILES_HOST=laptop) starts with this profile on its first run.
 profile = "silentmary"

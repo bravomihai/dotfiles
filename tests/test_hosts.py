@@ -27,8 +27,9 @@ class HostTests(unittest.TestCase):
     def test_name_precedence(self):
         env = {"HOME": str(self.tmp), "XDG_CONFIG_HOME": str(self.tmp / "cfg")}
         self.assertNotEqual(hosts.name(env), "")
+        # No pointer file: config.toml keeps the profile after the first run.
         self.write("cfg/dotfiles/host", "desktop\n")
-        self.assertEqual(hosts.name(env), "desktop")
+        self.assertNotEqual(hosts.name(env), "desktop")
         self.assertEqual(hosts.name({**env, "DOTFILES_HOST": "pi"}), "pi")
 
     def test_load_and_roots(self):

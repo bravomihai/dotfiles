@@ -582,6 +582,14 @@ class GitModuleTests(unittest.TestCase):
             subprocess.run(["git", "config", "--file", ROOT / "modules/git/home/.config/git/config", "--list"],
                            check=True, capture_output=True)
 
+class NoLocalOverrideTests(unittest.TestCase):
+    def test_no_module_sources_a_local_override(self):
+        for path in (ROOT / "modules").rglob("*"):
+            if path.is_file() and path.suffix not in (".svg", ".png"):
+                text = path.read_text(errors="replace")
+                with self.subTest(path=path.relative_to(ROOT)):
+                    self.assertNotRegex(text, r"local\.(sh|lua|conf|toml)|\.gitconfig\.local|local_files")
+
 class AppearanceSplitTests(unittest.TestCase):
     def test_hyprland_starts_waybar_without_its_look(self):
         plan = resolve(catalog(), ["hyprland"], "desktop")

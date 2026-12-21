@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
 LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload",
-         "user_services", "local_files"}
+         "user_services"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
@@ -75,9 +75,7 @@ def read(path, allowed):
         if key not in allowed:
             raise ValueError(f"{path}: unknown key {key}")
         if key in LISTS | {"modules"}:
-            home_path = r"(?!.*\.\.)[.a-zA-Z0-9_][.a-zA-Z0-9_/-]*"
-            pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE, "user_services": PACKAGE,
-                       "local_files": home_path}.get(key, NAME)
+            pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE, "user_services": PACKAGE}.get(key, NAME)
             if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
                 raise ValueError(f"{path}: invalid {key}")
     return data
@@ -288,8 +286,6 @@ class Plan:
     groups: set = field(default_factory=set)
     reload: set = field(default_factory=set)
     user_services: set = field(default_factory=set)
-    # Optional hand-written files (secrets, identity) that --diff --dry-run mentions when missing.
-    local_files: dict = field(default_factory=dict)
     links: dict = field(default_factory=dict)
     # module -> {setting: value} after the default, variant and profile layers.
     values: dict = field(default_factory=dict)
@@ -373,8 +369,6 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
         collect(key, item)
-        for rel in item.get("local_files", []):
-            plan.local_files.setdefault(rel, key)
         values = {name: spec["default"] for name, spec in item.get("settings", {}).items()}
         if (extra / "variant.toml").exists():
             override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra", "settings"})
