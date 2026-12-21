@@ -1,4 +1,5 @@
 """Use only synthetic commits, keys and a bare remote inside this guest."""
+import json
 from pathlib import Path
 import tempfile
 
@@ -33,7 +34,8 @@ def updates(tmp):
     assert header.startswith("#") and all(l.startswith("#") or not l.strip() for l in header.splitlines()), header
     trusted = (tmp / "trusted.pub").read_text().split()
     authorized = header + f'* namespaces="git" {trusted[0]} {trusted[1]}\n'
-    config = (HOME / ".config/dotfiles/config.toml").read_text()
+    settings = HOME / ".config/dotfiles/config.toml"
+    config = settings.read_text()
     # No checkout yet, so auto-sync defaults to stable, the branch CI fast-forwards; this remote serves it.
     assert 'remote = "origin"' in config and 'branch = "stable"' in config, config
     assert not Path(".git").exists() and not Path(".allowed_signers").exists()
@@ -75,13 +77,28 @@ def updates(tmp):
     cmd("systemctl", "--user", "start", service, expected=(1,))
     assert cmd("systemctl", "--user", "show", "-p", "ExecMainStatus", "--value", service) == "1"
     cmd("systemctl", "--user", "is-active", timer)
+    # The placeholder is valid Base64 but OpenSSH cannot read it as a public key.
+    signers.write_text(header + '* namespaces="git" ssh-ed25519 AAAA\n')
+    auto(1, "has no valid key")
+    assert "Auto-sync needs a trusted key" in install("autosync", "--dry-run")
+    health = json.loads(cmd("./install.sh", "--health", "autosync", "--json"))
+    checks = {c["id"]: c for c in health["checks"]}
+    assert checks["automation.signers"]["status"] == "warn", checks
+    assert checks["services.user.dotfiles-sync.timer"]["status"] == "ok", checks
+    # Pausing skips validation and fetching without disabling an existing timer.
+    assert "enabled = true" in config
+    settings.write_text(config.replace("enabled = true", "enabled = false"))
+    auto(0, "auto-sync is off")
+    cmd("systemctl", "--user", "is-active", timer)
+    settings.write_text(config)
     assert not Path(".git/FETCH_HEAD").exists()
     signers.write_text(authorized)
     cmd("systemctl", "--user", "start", service)
     assert Path(".git/FETCH_HEAD").is_file()
     # Prevent a scheduled run racing the synthetic commits below.
     cmd("systemctl", "--user", "stop", timer)
-    note("The timer survived a missing key and the service recovered without reinstalling.")
+    assert cmd("systemctl", "--user", "is-active", timer, expected=(3,)) == "inactive"
+    note("Empty and invalid keys blocked fetch. Pause, recovery and manual timer stop verified.")
     for key in ("", "unknown"):
         update(key or "unsigned", key)
         auto(1, "not signed")
