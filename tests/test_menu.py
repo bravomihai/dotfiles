@@ -10,6 +10,7 @@ import tempfile
 import termios
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
@@ -167,6 +168,10 @@ class TerminalTests(unittest.TestCase):
 
 class SectionTests(unittest.TestCase):
     def setUp(self):
+        # The fixture offers every module, x86_64-only ones included, so view it as that CPU on any runner.
+        machine = mock.patch("catalog.MACHINE", "x86_64")
+        machine.start()
+        self.addCleanup(machine.stop)
         self.items = catalog()
         self.tree = ModuleTree(self.items, "desktop", list(self.items), ["bash"], grouped=True)
 
@@ -246,6 +251,10 @@ class DependencyTests(unittest.TestCase):
 
 class InlineTreeTests(unittest.TestCase):
     def setUp(self):
+        # The fixture offers every module, x86_64-only ones included, so view it as that CPU on any runner.
+        machine = mock.patch("catalog.MACHINE", "x86_64")
+        machine.start()
+        self.addCleanup(machine.stop)
         items = chained()
         self.model = ModuleTree(items, "desktop", items, ["hyprland", "nvim"])
 

@@ -100,7 +100,7 @@ class EarlyRgbProfileTests(unittest.TestCase):
 
     def test_profile_is_seeded_not_managed(self):
         import json
-        plan = resolve(catalog(), ["openrgb"], "desktop")
+        plan = resolve(catalog(), ["openrgb"], "desktop", machine="x86_64")
         self.assertIn(self.PROFILE, plan.seed)
         self.assertNotIn(self.PROFILE, plan.system)
         data = json.loads(plan.seed[self.PROFILE].read_text())
@@ -110,7 +110,7 @@ class EarlyRgbProfileTests(unittest.TestCase):
         import apply
         import diff
         from unittest.mock import patch
-        plan = resolve(catalog(), ["openrgb"], "desktop")
+        plan = resolve(catalog(), ["openrgb"], "desktop", machine="x86_64")
         dest = Path("/") / self.PROFILE
         original = Path.is_symlink
         def private(path):
@@ -125,7 +125,7 @@ class EarlyRgbProfileTests(unittest.TestCase):
     def test_seed_is_created_only_while_missing(self):
         import apply
         from unittest import mock
-        plan = resolve(catalog(), ["openrgb"], "desktop")
+        plan = resolve(catalog(), ["openrgb"], "desktop", machine="x86_64")
         dest = Path("/") / self.PROFILE
         def lstat(error):
             return mock.patch.object(apply.os, "lstat", side_effect=error)
