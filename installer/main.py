@@ -26,7 +26,7 @@ import progress
 import restore
 import signers
 import sync_report
-from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
+from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve, substitute
 from apply import run
 from apply import (changes, deploy_home, kernel_replaced, deploy_system, start_services, detach, enable_user, guard,
                    inactive, join_groups,
@@ -230,6 +230,7 @@ def health_command(args, items, profiles, parser):
         if variant not in VARIANTS:
             raise ValueError("Invalid variant")
         if not scoped:
+            roots = substitute(roots, lambda key: usable(items, key, variant), items)
             unavailable = [key for key in roots if not usable(items, key, variant)]
             roots = [key for key in roots if key not in unavailable]
             if unavailable:
@@ -455,7 +456,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     initial = preset.get("modules", [])
     if host and not replay:
         initial = host.roots(initial)
-    # A profile is a wish list: drop what this machine can't run instead of failing.
+    # A profile is a wish list: swap in a declared stand-in (Sway for Hyprland), then drop what still can't run.
+    initial = substitute(initial, lambda key: usable(items, key, variant), items)
     dropped = [m for m in initial if not usable(items, m, variant)]
     initial = [m for m in initial if m not in dropped]
     if profile and interactive and saved.get("profile", profile) == profile:

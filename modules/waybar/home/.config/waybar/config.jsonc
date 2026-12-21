@@ -15,6 +15,14 @@
     "hyprland/window": {
         "max-length": 40
     },
+    // The same widgets under Sway; Waybar disables whichever compositor isn't running.
+    "sway/workspaces": {
+        "format": "{name}",
+        "all-outputs": false
+    },
+    "sway/window": {
+        "max-length": 40
+    },
     "clock": {
         "format": "{:%d %b %Y | %H:%M:%S}",
         "interval": 1

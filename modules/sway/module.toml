@@ -1,0 +1,73 @@
+name = "Sway"
+category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
+# A profile that asks for Hyprland gets Sway on machines where Hyprland can't be installed (Debian, Fedora).
+instead_of = ["hyprland"]
+packages = ["sway", "swaybg", "xdg-desktop-portal-wlr", "xorg-xwayland"]
+core = ["sway"]
+# Read by ~/.config/sway/options.py, which applies outputs and optional bindings through swaymsg.
+values = ".config/sway/dotfiles_options.json"
+
+# Same shape as Hyprland's monitors: output "" is every display, "desc:Make Model Serial" one display.
+[settings.monitors]
+default = [{ output = "", mode = "preferred", position = "auto", scale = 1 }]
+delivery = "include"
+
+[settings.brightness_keys]
+default = false
+delivery = "include"
+
+[options.terminal]
+name = "Kitty terminal"
+modules = ["kitty"]
+
+[options.launcher]
+name = "Rofi launcher"
+modules = ["rofi"]
+
+[options.bar]
+# Starts Waybar; its look and widgets are Appearance → Bar (Waybar). Sway's own bar stays off.
+name = "Start Waybar"
+packages = ["waybar"]
+
+[options.filemanager]
+name = "Dolphin"
+packages = ["dolphin"]
+
+[options.lock]
+name = "Idle and lock (swayidle)"
+packages = ["swayidle", "swaylock"]
+
+[options.notifications]
+# Mako starts on demand (D-Bus); its look is Appearance → Notifications (Mako).
+name = "Notifications (Mako)"
+packages = ["mako"]
+
+[options.clipboard]
+name = "Clipboard history"
+packages = ["wl-clipboard", "cliphist"]
+modules = ["rofi"]
+
+[options.screenshots]
+name = "Screenshots"
+packages = ["grim", "slurp", "wl-clipboard"]
+
+[options.emoji]
+name = "Emoji picker"
+packages = ["rofimoji", "noto-fonts-emoji", "wl-clipboard"]
+modules = ["rofi"]
+
+[options.media]
+name = "Audio and media"
+# rtkit: lets PipeWire run with realtime priority (fewer crackles/dropouts).
+packages = ["playerctl", "pipewire", "pipewire-pulse", "wireplumber", "pipewire-alsa", "rtkit"]
+
+[package_names.debian]
+xorg-xwayland = "xwayland"
+mako = "mako-notifier"
+noto-fonts-emoji = "fonts-noto-color-emoji"
+
+[package_names.fedora]
+xorg-xwayland = "xorg-x11-server-Xwayland"
+noto-fonts-emoji = "google-noto-color-emoji-fonts"
+pipewire-pulse = "pipewire-pulseaudio"

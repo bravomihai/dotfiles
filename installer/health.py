@@ -215,7 +215,7 @@ def inspect(report, plan, home, backend, inventory, scoped):
             report.add("system.unavailable", "skip", ", ".join(sorted(packages.skipped)))
     report.attempt("configuration.files", files, plan, home)
     report.attempt("services.units", services, plan, scoped)
-    if {"hyprland", "waybar"} & plan.modules.keys():
+    if {"hyprland", "sway", "waybar"} & plan.modules.keys():
         report.attempt("desktop.session", desktop, plan)
     report.attempt("development.tools", development, plan)
     if "openrgb" in plan.modules:
@@ -225,9 +225,12 @@ def inspect(report, plan, home, backend, inventory, scoped):
 
 
 def desktop(report, plan):
+    if os.environ.get("SWAYSOCK") and "sway" in plan.modules:
+        return sway(report, plan)
     hypr = plan.modules.get("hyprland", [])
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-        report.add("desktop.session", "skip", "No Hyprland session.", "Retry from a terminal inside Hyprland.")
+        report.add("desktop.session", "skip", "No Hyprland or Sway session.",
+                   "Retry from a terminal inside Hyprland or Sway.")
         return
     if "hyprland" in plan.modules:
         errors = query("hyprctl", "configerrors")
@@ -248,7 +251,33 @@ def desktop(report, plan):
             report.test("desktop." + unit, query("systemctl", "--user", "is-active", unit + ".service") == "active",
                         "Running.", "Inactive or unavailable in this session.",
                         f"Inspect systemctl --user status {unit}. Some services start on demand.", "warn")
-    if "bar" in hypr or "waybar" in plan.modules:
+    waybar(report, plan, hypr)
+
+
+def sway(report, plan):
+    options = plan.modules["sway"]
+    report.test("desktop.sway", bool(query("swaymsg", "-t", "get_version")), "Sway answers on its socket.",
+                "Sway did not respond.", "Check swaymsg -t get_version and Sway's log.")
+    outputs = json.loads(query("swaymsg", "-r", "-t", "get_outputs") or "[]")
+    active = [o for o in outputs if o.get("active")]
+    names = {" ".join(filter(None, (o.get("make"), o.get("model"), o.get("serial")))) for o in active}
+    wanted = [m.get("output", "") for m in plan.values.get("sway", {}).get("monitors", [])]
+    missing = {o.removeprefix("desc:") for o in wanted if o.startswith("desc:")} - names
+    report.test("desktop.monitors", bool(active) and not missing, f"{len(active)} active.",
+                f"{len(active)} active, {len(missing)} configured displays missing.",
+                "Compare swaymsg -t get_outputs with the monitors setting of your profile.", "warn")
+    units = ["xdg-desktop-portal", "xdg-desktop-portal-wlr"]
+    if "media" in options:
+        units += ["pipewire", "pipewire-pulse", "wireplumber"]
+    for unit in units:
+        report.test("desktop." + unit, query("systemctl", "--user", "is-active", unit + ".service") == "active",
+                    "Running.", "Inactive or unavailable in this session.",
+                    f"Inspect systemctl --user status {unit}. Some services start on demand.", "warn")
+    waybar(report, plan, options)
+
+
+def waybar(report, plan, options):
+    if "bar" in options or "waybar" in plan.modules:
         report.test("desktop.waybar", bool(query("pgrep", "-u", str(os.getuid()), "-x", "waybar")),
                     "Running.", "No Waybar process detected.", "Check Waybar startup and configuration.", "warn")
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start Sway from a text console with the session environment portals and themed apps expect.
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway
+# ~/.config/environment.d (the Qt theme, for one) covers systemd services; Sway's own children get it here.
+for file in "${XDG_CONFIG_HOME:-$HOME/.config}"/environment.d/*.conf; do
+    [ -f "$file" ] || continue
+    set -a
+    . "$file"
+    set +a
+done
+exec sway "$@"

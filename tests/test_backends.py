@@ -4,6 +4,7 @@ import sys
 import subprocess
 import curses
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -196,6 +197,20 @@ class CoreAndViewTests(unittest.TestCase):
         self.assertTrue(available(items["kitty"], "desktop"))
         self.use(self.index, installed={"hyprland"})
         self.assertTrue(available(items["hyprland"], "desktop"))
+
+    def test_debian_profile_gets_sway_instead_of_hyprland(self):
+        import main
+        from catalog import substitute
+        items = catalog()
+        self.use(self.index | {"sway", "waybar", "qt6ct", "mako-notifier", "rofi"})
+        wanted = tomllib.loads((ROOT / "profiles/generic.toml").read_text())["modules"]
+        roots = substitute(wanted, lambda key: main.usable(items, key, "generic"), items)
+        roots = [r for r in roots if main.usable(items, r, "generic")]
+        self.assertIn("sway", roots)
+        self.assertNotIn("hyprland", roots)
+        self.assertNotIn("hypr-look", roots)
+        self.use(self.index | {"sway", "hyprland"})
+        self.assertNotIn("sway", substitute(wanted, lambda key: main.usable(items, key, "generic"), items))
 
     def test_option_needs_all_its_packages(self):
         from catalog import options_for

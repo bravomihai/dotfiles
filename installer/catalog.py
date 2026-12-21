@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
 LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload",
-         "user_services"}
+         "user_services", "instead_of"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
@@ -222,7 +222,11 @@ def catalog(root=ROOT):
                 allowed.update({"config", "disabled_config"})
                 if not parent:
                     allowed.update({"widget", "position"})
-                    if not isinstance(spec.get("widget"), str) or spec.get("position") not in ("left", "center", "right"):
+                    # One widget, or one per compositor (Waybar disables the ones whose compositor isn't running).
+                    widgets = spec.get("widget")
+                    widgets = [widgets] if isinstance(widgets, str) else widgets
+                    if (not isinstance(widgets, list) or not widgets or not all(isinstance(w, str) for w in widgets)
+                            or spec.get("position") not in ("left", "center", "right")):
                         raise ValueError(f"{path}: invalid widget {opt}")
                 if any(not isinstance(spec.get(field, {}), dict) for field in ("config", "disabled_config")):
                     raise ValueError(f"{path}: invalid widget configuration {opt}")
@@ -239,6 +243,22 @@ def catalog(root=ROOT):
             if unknown:
                 raise ValueError(f"{path}: unknown variants {sorted(unknown)}")
         result[key] = item
+    for key, item in result.items():
+        if set(item.get("instead_of", [])) - (result.keys() - {key}):
+            raise ValueError(f"{key}: instead_of names an unknown module")
+    return result
+
+
+def substitute(roots, usable, items):
+    """A wanted module this machine can't run gives way to one that declares instead_of it (Hyprland → Sway).
+
+    usable(key) says whether a module resolves here. Roots stay in order; nothing is added twice."""
+    result = []
+    for key in roots:
+        if not usable(key):
+            key = next((k for k, item in items.items() if key in item.get("instead_of", []) and usable(k)), key)
+        if key not in result:
+            result.append(key)
     return result
 
 
@@ -261,11 +281,12 @@ def render_layout(options, active):
         parent = key.rpartition(".")[0]
         if root not in active or (parent and parent not in active):
             continue
-        widget = options[root]["widget"]
+        widgets = options[root]["widget"]
+        widgets = [widgets] if isinstance(widgets, str) else widgets
         if key == root:
-            layout["modules-" + spec["position"]].append(widget)
+            layout["modules-" + spec["position"]].extend(widgets)
         config = spec.get("config" if key in active else "disabled_config")
-        if config:
+        for widget in widgets if config else []:
             layout.setdefault(widget, {}).update(config)
     return json.dumps(layout, indent=4) + "\n"
 
@@ -426,9 +447,13 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 plan.generated[rel] = render_layout(options, active)
                 continue
             # Menu options as booleans, then "include" settings with their stacked values.
-            lines = ['    ["%s"] = %s,' % (k, str(k in active).lower()) for k in options]
-            lines += [f"    [{lua(name)}] = {lua(values[name])}," for name, spec in item.get("settings", {}).items()
-                      if spec["delivery"] == "include"]
+            table = {k: k in active for k in options}
+            table.update({name: values[name] for name, spec in item.get("settings", {}).items()
+                          if spec["delivery"] == "include"})
+            if rel.suffix == ".json":
+                plan.generated[rel] = json.dumps(table, indent=4) + "\n"
+                continue
+            lines = [f"    [{lua(k)}] = {lua(v)}," for k, v in table.items()]
             plan.generated[rel] = "return {\n" + "\n".join(lines) + "\n}\n"
 
     for name in roots:

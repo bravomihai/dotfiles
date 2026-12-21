@@ -1,3 +1,6 @@
 name = "Animations (Hyprland)"
 category = "Appearance"
 variants = ["desktop", "laptop", "generic"]
+# Only means something to Hyprland, so it is offered only where Hyprland is.
+packages = ["hyprland"]
+core = ["hyprland"]

@@ -1,4 +1,4 @@
-"""Exercise the actual Hyprland session on a virtual display."""
+"""Exercise the actual desktop session, Hyprland or the Sway that stands in for it, on a virtual display."""
 import json
 import os
 import sys
@@ -9,6 +9,10 @@ from pathlib import Path
 from common import cmd, DISTRO, HOME, install, note, profile_home, skip
 
 
+def compositor(home):
+    return "sway" if (home / ".config/sway/config").exists() else "hyprland"
+
+
 def variants(home, env):
     layout = json.loads((home / ".config/waybar/layout.jsonc").read_text())
     right = layout["modules-right"]
@@ -16,6 +20,16 @@ def variants(home, env):
     variant, profile = saved["variant"], saved["profile"]
     assert ("custom/gpu" in right) == (variant == "desktop")
     assert ("battery" in right) == (variant == "laptop")
+    # Both compositors' widgets are listed; Waybar drops the one that isn't running.
+    assert {"hyprland/workspaces", "sway/workspaces"} <= set(layout["modules-left"]), layout
+    if compositor(home) == "sway":
+        # The profile asked for Hyprland; this machine can't have it, so Sway stands in and Hyprland's files stay out.
+        assert "sway" in saved["roots"] and "hyprland" not in saved["roots"], saved["roots"]
+        assert not (home / ".config/hypr/hardware.lua").exists()
+        values = json.loads((home / ".config/sway/dotfiles_options.json").read_text())
+        assert values["monitors"] == [{"output": "", "mode": "preferred", "position": "auto", "scale": 1}], values
+        assert values["brightness_keys"] == (variant == "laptop"), values
+        return
     # One static hardware.lua everywhere; the profile's monitors and the variant's keys arrive as values.
     hardware = home / ".config/hypr/hardware.lua"
     assert hardware.resolve() == Path("modules/hyprland/home/.config/hypr/hardware.lua").resolve()
@@ -33,12 +47,11 @@ def wait_for(predicate, label, timeout=45):
     raise RuntimeError(f"Timed out waiting for {label}")
 
 
-def session():
+def autologin(start):
     # Guest-only: the autologin shell on tty1 starts the session (login shells read /etc/profile.d).
-    cmd("sudo", "-n", "tee", "/etc/profile.d/zz-lab-hyprland.sh", data="""if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = tester ]; then
-    export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1 WLR_RENDERER_ALLOW_SOFTWARE=1
-    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
-    exec start-hyprland >"$HOME/hypr.log" 2>&1
+    cmd("sudo", "-n", "tee", "/etc/profile.d/zz-lab-desktop.sh", data=f"""if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = tester ]; then
+    export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1 WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1
+    {start}
 fi
 """)
     override = "/etc/systemd/system/getty@tty1.service.d"
@@ -47,6 +60,29 @@ fi
         data="[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin tester --noclear tty1 linux\n")
     cmd("sudo", "-n", "systemctl", "daemon-reload")
     cmd("sudo", "-n", "systemctl", "restart", "getty@tty1")
+
+
+def common_checks():
+    assert "prefer-dark" in cmd("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
+    assert (HOME / ".config/qt6ct/qt6ct.conf").is_file()
+    cmd("wpctl", "status")
+    cmd("notify-send", "Dotfiles lab", "Wayland notification")
+    cmd("pgrep", "-x", "mako")
+
+
+def screenshot_and_health(label):
+    cmd("grim", HOME / "desktop.png")
+    assert (HOME / "desktop.png").stat().st_size > 1000
+    health = cmd("./install.sh", "--health", "--json", expected=(0, 1))
+    (HOME / "desktop-health.json").write_text(health)
+    for check in json.loads(health)["checks"]:
+        if check["id"].startswith("desktop."):
+            assert check["status"] == "ok", check
+    note(f"{label}, Waybar, audio, portals, themes, notifications and Kitty verified")
+
+
+def hyprland_session():
+    autologin('export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland\n    exec start-hyprland >"$HOME/hypr.log" 2>&1')
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     sock = wait_for(lambda: next((runtime / "hypr").glob("*/.socket.sock"), None), "Hyprland socket")
     os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = sock.parent.name
@@ -59,25 +95,57 @@ fi
     wait_for(lambda: subprocess.run(["pgrep", "-x", "waybar"], capture_output=True).returncode == 0, "Waybar")
     assert not cmd("hyprctl", "configerrors")
     assert json.loads(cmd("hyprctl", "-j", "monitors"))
-    assert "prefer-dark" in cmd("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
-    assert (HOME / ".config/qt6ct/qt6ct.conf").is_file()
-    cmd("wpctl", "status")
-    cmd("notify-send", "Dotfiles lab", "Wayland notification")
-    cmd("pgrep", "-x", "mako")
+    common_checks()
     # Hyprland 0.57's Lua config takes Lua dispatchers, as the repository's keybindings do.
     cmd("hyprctl", "dispatch", 'hl.dsp.exec_cmd("kitty --title LAB-TERMINAL")')
     def terminal():
         clients = json.loads(cmd("hyprctl", "-j", "clients", echo=False))
         return any(c["class"].lower() == "kitty" and c["mapped"] for c in clients)
     wait_for(terminal, "a mapped Kitty window")
-    cmd("grim", HOME / "desktop.png")
-    assert (HOME / "desktop.png").stat().st_size > 1000
-    health = cmd("./install.sh", "--health", "--json", expected=(0, 1))
-    (HOME / "desktop-health.json").write_text(health)
-    for check in json.loads(health)["checks"]:
-        if check["id"].startswith("desktop."):
-            assert check["status"] == "ok", check
-    note("Hyprland, Waybar, audio, portals, themes, notifications and Kitty verified")
+    screenshot_and_health("Hyprland")
+
+
+def sway_session():
+    autologin('exec "$HOME/.local/bin/sway-session" >>"$HOME/sway.log" 2>&1')
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    sock = wait_for(lambda: next((p for p in runtime.glob("sway-ipc.*.sock") if p.is_socket()), None), "Sway socket")
+    os.environ["SWAYSOCK"] = str(sock)
+    display = wait_for(lambda: next((p for p in runtime.glob("wayland-*") if p.is_socket()), None), "Wayland")
+    os.environ["WAYLAND_DISPLAY"] = display.name
+    os.environ["XDG_CURRENT_DESKTOP"] = "sway"
+    # The session started through sway-session, which loads ~/.config/environment.d (the Qt theme).
+    pid = cmd("pgrep", "-u", "tester", "-x", "sway").split()[0]
+    # Sway can carry file capabilities (realtime scheduling), which makes its /proc entries root-only.
+    environ = cmd("sudo", "-n", "cat", f"/proc/{pid}/environ", echo=False).split("\0")
+    assert "QT_QPA_PLATFORMTHEME=qt6ct" in environ and "XDG_CURRENT_DESKTOP=sway" in environ, environ
+    # Sway exports its environment to systemd itself; portals then start on demand.
+    wait_for(lambda: "SWAYSOCK=" in cmd("systemctl", "--user", "show-environment", echo=False), "Sway's environment in systemd")
+    wait_for(lambda: cmd("systemctl", "--user", "is-active", "graphical-session.target", expected=(0, 3), echo=False) == "active",
+             "an active graphical session")
+    cmd("systemctl", "--user", "start", "xdg-desktop-portal-wlr.service", "xdg-desktop-portal.service")
+    wait_for(lambda: subprocess.run(["pgrep", "-x", "waybar"], capture_output=True).returncode == 0, "Waybar")
+    assert json.loads(cmd("swaymsg", "-r", "-t", "get_version"))["major"] >= 1
+    assert any(o["active"] for o in json.loads(cmd("swaymsg", "-r", "-t", "get_outputs")))
+    # options.py applies the values file (outputs, the menu's bindings); every swaymsg command must be accepted.
+    cmd("python3", HOME / ".config/sway/options.py")
+    common_checks()
+    cmd("swaymsg", "exec", "kitty --title LAB-TERMINAL")
+    def views(node):
+        yield node
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            yield from views(child)
+    def terminal():
+        tree = json.loads(cmd("swaymsg", "-r", "-t", "get_tree", echo=False))
+        return any(n.get("app_id") == "kitty" and n.get("visible") for n in views(tree))
+    wait_for(terminal, "a mapped Kitty window")
+    screenshot_and_health("Sway")
+
+
+def session():
+    if compositor(HOME) == "sway":
+        sway_session()
+    else:
+        hyprland_session()
 
 
 def run():
@@ -90,9 +158,11 @@ def run():
     available = bootstrap.detect().index()
     if not available:
         raise RuntimeError("Cannot determine Hyprland availability")
-    if "hyprland" not in available:
-        skip("Hyprland unavailable in the installer package index.")
+    if not {"hyprland", "sway"} & available:
+        skip("Neither Hyprland nor Sway is in the installer package index.")
+    # The generic profile asks for Hyprland; where it is missing the installer puts Sway in its place.
     install("--profile", "generic")
+    assert compositor(HOME) == ("hyprland" if "hyprland" in available else "sway")
     if DISTRO == "arch":
         cmd("sudo", "-n", "pacman", "-S", "--needed", "--noconfirm", "mesa", "libnotify", "grim",
             "ttf-dejavu", "polkit", timeout=600)
@@ -105,10 +175,12 @@ DIAGNOSTICS = (
     "hyprctl instances 2>&1",
     "hyprctl configerrors; echo \"exit $?\"",
     "hyprctl -j monitors 2>&1 | head -40",
-    "pgrep -a -u \"$USER\" 'Hypr|hypr|waybar|mako|pipewire|wireplumber|xdg-desktop' 2>&1",
+    "pgrep -a -u \"$USER\" 'Hypr|hypr|sway|waybar|mako|pipewire|wireplumber|xdg-desktop' 2>&1",
     "systemctl --user --no-pager status 2>&1 | head -60",
     "journalctl --user -b --no-pager -n 120 2>&1",
     "tail -120 ~/hypr.log 2>&1",
+    "swaymsg -t get_version 2>&1; swaymsg -t get_outputs 2>&1 | head -40",
+    "tail -120 ~/sway.log 2>&1",
     "sudo -n journalctl -b -u getty@tty1 --no-pager -n 20",
 )
 

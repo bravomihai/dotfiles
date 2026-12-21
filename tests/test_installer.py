@@ -702,3 +702,67 @@ class SettingTests(unittest.TestCase):
             with self.subTest(profile=path.stem):
                 resolve(catalog(), [m for m in data["modules"] if m not in ("unattended-upgrades", "dnf-automatic")],
                         data["variant"], profile=path.stem, graph_only=True, machine="x86_64")
+
+
+class SwayTests(unittest.TestCase):
+    def setUp(self):
+        self.items = catalog()
+
+    def test_sway_stands_in_for_hyprland_only_where_hyprland_is_missing(self):
+        from catalog import substitute
+        everywhere = lambda key: True
+        no_hyprland = lambda key: key != "hyprland"
+        roots = ["bash", "hyprland", "waybar"]
+        self.assertEqual(substitute(roots, everywhere, self.items), roots)
+        self.assertEqual(substitute(roots, no_hyprland, self.items), ["bash", "sway", "waybar"])
+        self.assertEqual(substitute(["sway", "hyprland"], no_hyprland, self.items), ["sway"])
+        self.assertEqual(substitute(["hyprland"], lambda key: False, self.items), ["hyprland"])
+
+    def test_values_reach_a_json_file_for_sway(self):
+        plan = resolve(self.items, ["sway"], "laptop")
+        values = json.loads(plan.generated[Path(".config/sway/dotfiles_options.json")])
+        self.assertTrue(values["terminal"])
+        self.assertTrue(values["brightness_keys"])
+        self.assertEqual(values["monitors"], [{"output": "", "mode": "preferred", "position": "auto", "scale": 1}])
+
+    def options(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sway_options", ROOT / "modules/sway/home/.config/sway/options.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_monitors_become_sway_output_commands(self):
+        options = self.options()
+        self.assertEqual(list(options.outputs([{"output": "", "mode": "preferred", "position": "auto", "scale": 1}])),
+                         ["output * scale 1"])
+        self.assertEqual(list(options.outputs([{"output": "desc:AOC Q27G4 X", "mode": "2560x1440@180",
+                                                "position": "-1920x180", "scale": 1.5}])),
+                         ['output "AOC Q27G4 X" mode 2560x1440@180Hz position -1920 180 scale 1.5'])
+
+    def test_bindings_follow_the_menu_options(self):
+        options = self.options()
+        self.assertEqual(list(options.bindings({})), [])
+        bound = list(options.bindings({"terminal": True, "media": True, "brightness_keys": True}))
+        self.assertIn("bindsym $mod+q exec kitty", bound)
+        self.assertTrue(any("XF86MonBrightnessUp" in b for b in bound))
+        self.assertEqual([p[0] for p in options.programs({"bar": True, "lock": True, "clipboard": True})],
+                         ["waybar", "swayidle", "wl-paste"])
+
+    def test_waybar_lists_both_compositors_widgets(self):
+        plan = resolve(self.items, ["waybar"], "desktop")
+        layout = json.loads(plan.generated[Path(".config/waybar/layout.jsonc")])
+        self.assertEqual(layout["modules-left"][:4],
+                         ["hyprland/workspaces", "sway/workspaces", "hyprland/window", "sway/window"])
+
+    def test_hyprland_looks_need_hyprland(self):
+        for key in ("hypr-look", "hypr-animations"):
+            self.assertEqual(self.items[key]["core"], ["hyprland"])
+
+    def test_unknown_stand_in_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "modules/a").mkdir(parents=True)
+            (root / "modules/a/module.toml").write_text('name = "A"\ninstead_of = ["nope"]\n')
+            with self.assertRaisesRegex(ValueError, "instead_of"):
+                catalog(root)

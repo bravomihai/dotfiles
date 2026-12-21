@@ -7,12 +7,12 @@ layout = ".config/waybar/layout.jsonc"
 
 [options.workspaces]
 name = "Workspaces"
-widget = "hyprland/workspaces"
+widget = ["hyprland/workspaces", "sway/workspaces"]
 position = "left"
 
 [options.window]
 name = "Window title"
-widget = "hyprland/window"
+widget = ["hyprland/window", "sway/window"]
 position = "left"
 
 [options.clock]
