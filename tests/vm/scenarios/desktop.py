@@ -6,7 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from common import cmd, DISTRO, HOME, install, note, profile_home, skip
+from common import cmd, DISTRO, EMULATED, HOME, install, note, profile_home, SLOWDOWN, skip
 
 
 def compositor(home):
@@ -39,7 +39,7 @@ def variants(home, env):
 
 
 def wait_for(predicate, label, timeout=45):
-    end = time.monotonic() + timeout
+    end = time.monotonic() + timeout * SLOWDOWN
     while time.monotonic() < end:
         if result := predicate():
             return result
@@ -158,6 +158,9 @@ def run():
     available = bootstrap.detect().index()
     if not available:
         raise RuntimeError("Cannot determine Hyprland availability")
+    if EMULATED:
+        skip("Session skipped: this guest's CPU is emulated, and a software-rendered desktop there adds nothing "
+             "the native guests don't already prove. The variant and profile files above were checked.")
     if not {"hyprland", "sway"} & available:
         skip("Neither Hyprland nor Sway is in the installer package index.")
     # The generic profile asks for Hyprland; where it is missing the installer puts Sway in its place.

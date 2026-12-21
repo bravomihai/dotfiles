@@ -28,7 +28,37 @@ class CliTests(unittest.TestCase):
         args = runner.arguments([])
         self.assertEqual((args.scenario, args.distro, args.debug), (None, None, False))
         self.assertEqual(runner.SCENARIOS, ("install", "sync", "recovery", "desktop", "boot"))
-        self.assertEqual(set(runner.DISTROS), {"arch", "debian", "fedora"})
+        self.assertEqual(set(runner.DISTROS), {"arch", "debian", "fedora", "debian-arm64"})
+        # The emulated guest is several times slower: only an explicit -d runs it.
+        self.assertEqual(set(images.DEFAULT), {"arch", "debian", "fedora"})
+
+    def test_emulated_guest_gets_its_own_tools_and_longer_timeouts(self):
+        self.assertEqual((images.arch("debian-arm64"), images.arch("arch")), ("aarch64", "x86_64"))
+        self.assertGreater(images.slowdown("debian-arm64"), images.slowdown("debian"))
+        with tempfile.TemporaryDirectory() as tmp:
+            flash, bare = Path(tmp, "flash.fd"), Path(tmp, "bare.fd")
+            flash.write_bytes(b"\0" * (64 << 20))
+            bare.write_bytes(b"\0" * 1024)
+            with mock.patch.object(images, "firmware", return_value=flash):
+                cmd = guest.machine("aarch64", Path("/w"))
+            with mock.patch.object(images, "firmware", return_value=bare):
+                self.assertIn("-bios", guest.machine("aarch64", Path("/w")))
+        self.assertEqual(cmd[0], "qemu-system-aarch64")
+        self.assertNotIn("-enable-kvm", cmd)
+        self.assertIn(f"if=pflash,format=raw,readonly=on,file={flash}", cmd)
+        self.assertIn("-enable-kvm", guest.machine("x86_64", Path("/w")))
+        vm = guest.Guest(Path("/nonexistent"), None, Path("/nonexistent"), slowdown=6)
+        with mock.patch.object(guest, "run") as run:
+            vm.ssh = ["ssh"]
+            vm.remote("true", timeout=10)
+        self.assertEqual(run.call_args.kwargs["timeout"], 60)
+
+    def test_arm64_needs_no_kvm_but_its_emulator_and_firmware(self):
+        with mock.patch.object(runner, "host_packages", return_value=[]), \
+                mock.patch.object(runner.os, "access", return_value=False), \
+                mock.patch.object(images, "firmware", return_value=None), \
+                self.assertRaisesRegex(SystemExit, r"^Missing arm64 UEFI firmware"):
+            runner.main(["install", "-d", "debian-arm64"])
 
     def test_agreed_forms(self):
         self.assertEqual(runner.arguments(["desktop", "-d", "arch"]).distro, "arch")
@@ -43,17 +73,38 @@ class CliTests(unittest.TestCase):
                 runner.arguments(argv)
 
     def test_debug_needs_a_terminal(self):
-        with mock.patch.object(runner.shutil, "which", return_value="/usr/bin/x"), \
+        with mock.patch.object(runner, "host_packages", return_value=[]), \
                 mock.patch.object(runner.os, "access", return_value=True), \
                 mock.patch.object(runner.sys.stdin, "isatty", return_value=False), \
                 self.assertRaisesRegex(SystemExit, "terminal"):
             runner.main(["boot", "-d", "arch", "--debug"])
 
-    def test_missing_host_tools_are_named(self):
-        with mock.patch.object(runner.shutil, "which", side_effect=lambda exe: None if exe == "cpio" else exe), \
-                mock.patch.object(runner.os, "access", return_value=False), \
-                self.assertRaisesRegex(SystemExit, r"Missing cpio, access to /dev/kvm"):
+    def test_missing_host_packages_point_at_the_testing_module(self):
+        with mock.patch.object(runner, "host_packages", return_value=["cpio"]), \
+                self.assertRaisesRegex(SystemExit, r"^Missing host packages: cpio\. Install them with ./install.sh testing"):
             runner.main(["boot"])
+        with mock.patch.object(runner, "host_packages", return_value=[]), \
+                mock.patch.object(runner.os, "access", return_value=False), \
+                self.assertRaisesRegex(SystemExit, r"^Missing access to /dev/kvm$"):
+            runner.main(["boot"])
+
+    def test_the_testing_module_is_the_package_list(self):
+        sys.path.insert(0, str(ROOT / "installer"))
+        import bootstrap
+        from catalog import catalog
+        item = catalog(ROOT)["testing"]
+        asked = []
+        backend = bootstrap.detect({"ID": "debian"})
+        fake = mock.Mock(missing=lambda names: asked.extend(names) or [], name_for=backend.name_for)
+        with mock.patch.object(bootstrap, "detect", return_value=fake):
+            self.assertEqual(runner.host_packages({"x86_64"}), [])
+            self.assertIn("qemu-utils", asked)
+            self.assertNotIn("qemu-system-arm", asked)
+            asked.clear()
+            runner.host_packages({"x86_64", "aarch64"})
+            self.assertIn("qemu-efi-aarch64", asked)
+        self.assertTrue(item["opt_in"])
+        self.assertEqual(item["devices"], ["/dev/kvm"])
 
 
 class ImageTests(unittest.TestCase):
@@ -211,7 +262,7 @@ class CleanupTests(unittest.TestCase):
                 mock.patch.object(guest, "Guest", return_value=vm), \
                 mock.patch.object(runner, "exercise", side_effect=RuntimeError("boom")):
             with self.assertRaisesRegex(RuntimeError, "boom"):
-                runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, "install", False)
+                runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, "install", False, "arch")
         self.assertFalse(disk.exists())
         vm.collect.assert_called_once()
         vm.inspect.assert_not_called()
@@ -226,7 +277,7 @@ class CleanupTests(unittest.TestCase):
             for name in ("install", "sync"):
                 out = self.dir / name
                 out.mkdir()
-                runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, name, False)
+                runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, name, False, "arch")
         self.assertEqual(made, [(self.dir / "baseline.qcow2", self.dir / "scenario.qcow2")] * 2)
 
     def test_cancelled_scenario_skips_collection(self):
@@ -239,7 +290,7 @@ class CleanupTests(unittest.TestCase):
         out.mkdir()
         with mock.patch.object(guest, "overlay"), mock.patch.object(guest, "Guest", return_value=vm), \
                 mock.patch.object(runner, "exercise", side_effect=cancel), self.assertRaises(InterruptedError):
-            runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, "sync", True)
+            runner.scenario_run(self.dir, self.dir / "baseline.qcow2", out, "sync", True, "arch")
         vm.collect.assert_not_called()
         vm.inspect.assert_not_called()
 
@@ -297,7 +348,7 @@ class ResultTests(unittest.TestCase):
             guest.STOP.set()
         self.addCleanup(guest.STOP.clear)
         with tempfile.TemporaryDirectory() as cache, \
-                mock.patch.object(runner.shutil, "which", return_value="/usr/bin/x"), \
+                mock.patch.object(runner, "host_packages", return_value=[]), \
                 mock.patch.object(runner.os, "access", return_value=True), \
                 mock.patch.object(images, "CACHE", Path(cache)), \
                 mock.patch.object(runner, "sources", return_value=b""), \

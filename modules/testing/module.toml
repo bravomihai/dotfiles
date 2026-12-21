@@ -1,0 +1,29 @@
+name = "Testing (VM lab)"
+category = "Development"
+# Host tools for ./tests/lab, which reads this list to check the host before it starts.
+# Never part of "select all": it is for working on these dotfiles, not for using them.
+opt_in = true
+# The lab runs x86_64 guests under KVM; it can't on other CPUs or without /dev/kvm.
+arch = ["x86_64"]
+devices = ["/dev/kvm"]
+packages = ["qemu-system-x86", "qemu-img", "cloud-image-utils", "openssh", "python", "git", "curl", "cpio"]
+core = ["qemu-system-x86", "qemu-img", "cloud-image-utils"]
+
+[options.arm64]
+# ./tests/lab -d debian-arm64: an emulated arm64 guest (no KVM across architectures) with UEFI firmware.
+name = "arm64 guest (emulated)"
+packages = ["qemu-system-aarch64", "edk2-aarch64"]
+
+[package_names.debian]
+qemu-img = "qemu-utils"
+openssh = "openssh-client"
+python = "python3"
+qemu-system-aarch64 = "qemu-system-arm"
+edk2-aarch64 = "qemu-efi-aarch64"
+
+[package_names.fedora]
+qemu-system-x86 = "qemu-system-x86-core"
+cloud-image-utils = "cloud-utils"
+openssh = "openssh-clients"
+python = "python3"
+qemu-system-aarch64 = "qemu-system-aarch64-core"

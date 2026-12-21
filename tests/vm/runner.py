@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import subprocess
 import sys
@@ -22,7 +21,7 @@ DISTROS = tuple(images.IMAGES)
 
 
 def arguments(argv=None):
-    cli = argparse.ArgumentParser(description="Test this working tree in disposable KVM guests. Defaults to all scenarios and distributions.",
+    cli = argparse.ArgumentParser(description="Test this working tree in disposable guests. Defaults to every scenario on the native (KVM) distributions; name debian-arm64 with -d for the emulated arm64 guest.",
                                   allow_abbrev=False)
     cli.add_argument("scenario", choices=SCENARIOS, nargs="?")
     cli.add_argument("-d", "--distro", choices=DISTROS)
@@ -79,18 +78,19 @@ class Results:
             tmp.write_text(json.dumps(self.meta, indent=2) + "\n")
             tmp.replace(self.path / "result.json")
             elapsed = f"{seconds:.1f}s" if seconds else ""
-            print(f"{distro:9} {stage:11} {status:5} {elapsed:7} {detail}", flush=True)
+            print(f"{distro:12} {stage:11} {status:5} {elapsed:7} {detail}", flush=True)
 
     def summary(self):
-        print("\n" + " " * 13 + "".join(f"{d:10}" for d in self.rows["provision"]))
+        print("\n" + " " * 13 + "".join(f"{d:13}" for d in self.rows["provision"]))
         for stage, row in self.rows.items():
-            print(f"{stage:13}" + "".join(f"{c['status']:10}" for c in row.values()))
+            print(f"{stage:13}" + "".join(f"{c['status']:13}" for c in row.values()))
         print(f"\n{time.monotonic() - self.start:.0f}s · {self.path / 'result.json'}")
         return int(any(c["status"] in ("FAIL", "WAIT", "RUN") for row in self.rows.values() for c in row.values()))
 
 
 def probe(vm, scenario, phase):
-    command = f"cd dotfiles && python3 -B -u tests/vm/probe.py {scenario} {phase}"
+    # In-guest timeouts scale with the guest's emulation slowdown, like the host's own.
+    command = f"cd dotfiles && LAB_SLOWDOWN={vm.slowdown} python3 -B -u tests/vm/probe.py {scenario} {phase}"
     code = vm.remote(command, check=False, timeout=1800)
     if code not in (0, 77):
         lines = vm.log.read_text(errors="replace").strip().splitlines()
@@ -119,11 +119,11 @@ def exercise(vm, scenario):
     return ("SKIP" if code else "PASS"), " ".join(notes)
 
 
-def scenario_run(work, base, out, scenario, debug):
+def scenario_run(work, base, out, scenario, debug, distro):
     disk = work / "scenario.qcow2"
     try:
         guest.overlay(base, disk, out / "run.log")
-        with guest.Guest(work, disk, out, debug) as vm:
+        with guest.Guest(work, disk, out, debug, images.arch(distro), images.slowdown(distro)) as vm:
             try:
                 return exercise(vm, scenario)
             finally:
@@ -151,7 +151,7 @@ def worker(distro, scenarios, debug, results, files):
             base = work / "baseline.qcow2"
             guest.seed(work, out / "run.log")
             guest.overlay(base_image, base, out / "run.log")
-            with guest.Guest(work, base, out) as vm:
+            with guest.Guest(work, base, out, arch=images.arch(distro), slowdown=images.slowdown(distro)) as vm:
                 vm.provision(distro, files)
             results.update(distro, stage, "PASS", time.monotonic() - start)
             for stage in scenarios:
@@ -162,7 +162,7 @@ def worker(distro, scenarios, debug, results, files):
                 start = time.monotonic()
                 results.update(distro, stage, "RUN")
                 try:
-                    status, detail = scenario_run(work, base, out, stage, debug)
+                    status, detail = scenario_run(work, base, out, stage, debug, distro)
                 except Exception as exc:
                     status, detail = "FAIL", str(exc)
                 results.update(distro, stage, status, time.monotonic() - start, detail)
@@ -173,18 +173,41 @@ def worker(distro, scenarios, debug, results, files):
                 results.update(distro, name, "SKIP", detail="Provisioning failed")
 
 
+def host_packages(arches):
+    """The Testing module's packages this run needs that the host lacks, in the host's own names.
+
+    That module is the one list of lab prerequisites; the installer installs it, this only checks it."""
+    sys.path.insert(0, str(guest.ROOT / "installer"))
+    import bootstrap
+    from catalog import catalog
+    item = catalog(guest.ROOT)["testing"]
+    wanted = list(item["packages"])
+    if "aarch64" in arches:
+        wanted += item["options"]["arm64"]["packages"]
+    backend = bootstrap.detect()
+    if backend is None:
+        print("Unknown package manager: make sure the equivalents of these are installed: " + ", ".join(wanted),
+              file=sys.stderr)
+        return []
+    return backend.missing([backend.name_for(p, item.get("package_names", {})) for p in wanted])
+
+
 def main(argv=None):
     args = arguments(argv)
-    distros = [args.distro] if args.distro else DISTROS
+    distros = [args.distro] if args.distro else images.DEFAULT
     scenarios = [args.scenario] if args.scenario else SCENARIOS
-    required = ["git", "ssh", "ssh-keygen", "curl", "cloud-localds", "qemu-system-x86_64", "qemu-img"]
-    if "boot" in scenarios:
-        required.append("cpio")
-    missing = [exe for exe in required if not shutil.which(exe)]
-    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
-        missing.append("access to /dev/kvm")
+    arches = {images.arch(d) for d in distros}
+    missing = host_packages(arches)
     if missing:
-        sys.exit("Missing " + ", ".join(missing))
+        sys.exit(f"Missing host packages: {', '.join(missing)}. "
+                 "Install them with ./install.sh testing (Development → Testing (VM lab) in the menu).")
+    problems = []
+    if "x86_64" in arches and not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        problems.append("access to /dev/kvm")
+    if "aarch64" in arches and images.firmware() is None:
+        problems.append("arm64 UEFI firmware in a known place (" + ", ".join(images.FIRMWARE) + ")")
+    if problems:
+        sys.exit("Missing " + ", ".join(problems))
     if args.debug and not sys.stdin.isatty():
         sys.exit("--debug needs a terminal for the guest shell")
     for sig in (signal.SIGTERM, signal.SIGINT):

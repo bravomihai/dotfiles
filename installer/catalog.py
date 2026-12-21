@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = r"[a-z0-9][a-z0-9_-]*"
 LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "backends", "groups", "reload",
-         "user_services", "instead_of"}
+         "user_services", "instead_of", "devices"}
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
@@ -45,6 +45,7 @@ def available(spec, variant, machine=None, core=None, names=None):
     names = spec.get("package_names", {}) if names is None else names
     return (variant in spec.get("variants", [variant])
             and machine in spec.get("arch", [machine])
+            and all(Path(device).exists() for device in spec.get("devices", []))
             and (BACKEND is None or BACKEND in spec.get("backends", [BACKEND]))
             and (INSTALLABLE is None or all(INSTALLABLE(p, names) for p in core)))
 
@@ -75,7 +76,8 @@ def read(path, allowed):
         if key not in allowed:
             raise ValueError(f"{path}: unknown key {key}")
         if key in LISTS | {"modules"}:
-            pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE, "user_services": PACKAGE}.get(key, NAME)
+            pattern = {"packages": PACKAGE, "services": PACKAGE, "reload": PACKAGE, "user_services": PACKAGE,
+                       "devices": r"/dev/[a-zA-Z0-9/_-]+"}.get(key, NAME)
             if not isinstance(value, list) or not all(isinstance(s, str) and re.fullmatch(pattern, s) for s in value):
                 raise ValueError(f"{path}: invalid {key}")
     return data
@@ -190,7 +192,9 @@ def catalog(root=ROOT):
     for path in sorted(root.glob("modules/*/module.toml")):
         key = path.parent.name
         item = read(path, LISTS | {"name", "category", "options", "values", "settings", "layout", "gsettings",
-                                   "package_names", "extra", "initramfs"})
+                                   "package_names", "extra", "initramfs", "opt_in"})
+        if not isinstance(item.get("opt_in", False), bool):
+            raise ValueError(f"{path}: opt_in must be true or false")
         check_settings(path, item)
         package_tables(path, item)
         if not isinstance(item.get("initramfs", False), bool):

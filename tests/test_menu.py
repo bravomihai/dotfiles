@@ -208,7 +208,9 @@ class SectionTests(unittest.TestCase):
         tree.cursor = 0
         tree.handle(ord("a"), 40)
         tops = {k for keys in tree.sections().values() for k in keys}
-        self.assertTrue(tops <= set(tree.plan.modules))
+        opt_in = {k for k in tops if tree.items[k].get("opt_in")}
+        self.assertTrue(tops - opt_in <= set(tree.plan.modules))
+        self.assertFalse(opt_in & tree.chosen)
         self.assertTrue(all(tree.describe(i)[0].startswith("▸ [x]") for i in range(len(tree.rows))))
         tree.handle(ord("n"), 40)
         self.assertFalse(tree.chosen)
@@ -312,7 +314,8 @@ class InlineTreeTests(unittest.TestCase):
         automatic = set(tree.plan.modules) - set(tree.roots)
         tree.handle(ord("a"), 10)
         self.assertFalse(automatic.intersection(tree.roots))
-        self.assertEqual(set(tree.plan.modules), set(tree.available))
+        opt_in = {k for k in tree.available if tree.items[k].get("opt_in")}
+        self.assertEqual(set(tree.plan.modules), set(tree.available) - opt_in)
 
     def test_explicit_to_automatic_is_one_way_while_required(self):
         tree = self.model
@@ -512,3 +515,15 @@ class EarlySudoTests(unittest.TestCase):
 
     def test_previews_never_ask(self):
         self.assertEqual(self.run_installer("--dry-run"), "")
+
+
+class OptInTests(unittest.TestCase):
+    def test_select_all_leaves_opt_in_modules_alone(self):
+        from menu import Selection
+        state = Selection(["bash", "testing", "git"], set(), manual={"testing"})
+        state.handle(ord("a"), 10)
+        self.assertEqual(state.chosen, {"bash", "git"})
+        state.cursor = 1
+        state.handle(ord(" "), 10)
+        state.handle(ord("a"), 10)
+        self.assertEqual(state.chosen, {"bash", "git", "testing"})

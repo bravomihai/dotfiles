@@ -36,6 +36,16 @@ class Backend:
             return {line.split()[1] for line in lines if line.startswith("ii ")}
         return set(lines)
 
+    def missing(self, names):
+        """Which of these names nothing installed satisfies; pacman and rpm also count what a package provides."""
+        if self.name == "pacman":
+            proc = subprocess.run(("pacman", "-T", *names), capture_output=True, text=True)
+            return proc.stdout.split()
+        if self.name == "dnf":
+            return [n for n in names if subprocess.run(("rpm", "-q", "--whatprovides", n),
+                                                         capture_output=True).returncode]
+        return [n for n in names if n not in self.installed()]
+
     def index(self, cache_only=False):
         """Installable names, or None when the index can't be read (then nothing is skipped)."""
         try:

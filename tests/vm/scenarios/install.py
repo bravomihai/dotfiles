@@ -1,7 +1,6 @@
 import json
-from pathlib import Path
 
-from common import cmd, HOME, install, note, profile_home, repair, STATE
+from common import cmd, HOME, install, note, repair, STATE
 
 HOST = {"DOTFILES_HOST": "vm"}
 

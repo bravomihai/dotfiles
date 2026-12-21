@@ -23,3 +23,14 @@ jobs:
           else apt-get update -qq && apt-get install -y -qq git; fi
       - uses: actions/checkout@v6
       - run: tests/ci.sh
+
+  # The Pi's architecture natively: suite and every profile's dry run on a GitHub arm64 runner.
+  arm64:
+    name: debian:stable (arm64)
+    runs-on: ubuntu-24.04-arm
+    container: debian:stable
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git
+      - uses: actions/checkout@v6
+      - run: tests/ci.sh
+

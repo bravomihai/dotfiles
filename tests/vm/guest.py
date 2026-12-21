@@ -16,6 +16,7 @@ STOP = threading.Event()
 TOOLS = {
     "arch": "sudo pacman -Syu --noconfirm --needed git tar python stow glib2 gsettings-desktop-schemas",
     "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git tar python3 stow libglib2.0-bin gsettings-desktop-schemas",
+    "debian-arm64": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git tar python3 stow libglib2.0-bin gsettings-desktop-schemas",
     "fedora": "sudo dnf -y install git-core tar python3 stow glib2 gsettings-desktop-schemas /usr/bin/script",
 }
 
@@ -72,9 +73,25 @@ def forwarded_port(info):
     return int(match[1])
 
 
+def machine(arch, work):
+    """QEMU's command line for this CPU: KVM for the host's own, TCG emulation with UEFI for arm64."""
+    if arch == "x86_64":
+        return ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "4096", "-vga", "virtio"]
+    from .images import firmware
+    code = firmware()
+    if code is None:
+        raise RuntimeError("No arm64 UEFI firmware found (Arch: edk2-aarch64, Debian: qemu-efi-aarch64)")
+    # A 64 MiB image is a flash device (Debian's AAVMF, Fedora's pflash.raw); a bare build (Arch) loads as -bios.
+    load = (["-drive", f"if=pflash,format=raw,readonly=on,file={code}"] if code.stat().st_size == 64 << 20
+            else ["-bios", str(code)])
+    return ["qemu-system-aarch64", "-machine", "virt", "-cpu", "max", "-accel", "tcg,thread=multi",
+            "-smp", "4", "-m", "4096", "-device", "virtio-gpu-pci", *load]
+
+
 class Guest:
-    def __init__(self, work, disk, out, debug=False):
+    def __init__(self, work, disk, out, debug=False, arch="x86_64", slowdown=1):
         self.work, self.disk, self.out, self.debug = work, disk, out, debug
+        self.arch, self.slowdown = arch, slowdown
         self.log = out / "run.log"
         self.process = None
         self.ssh = None
@@ -84,8 +101,8 @@ class Guest:
         self.sockets = tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp")
         self.monitor = Path(self.sockets.name) / "qmp"
         self.vnc = self.monitor.with_name("display")
-        cmd = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "4096",
-               "-display", "none", "-vga", "virtio", "-monitor", "none", "-no-user-config",
+        cmd = [*machine(self.arch, self.work),
+               "-display", "none", "-monitor", "none", "-no-user-config",
                "-qmp", f"unix:{self.monitor},server=on,wait=off",
                "-smbios", "type=1,serial=dotfiles-test-lab",
                "-drive", f"file={self.disk},if=virtio,format=qcow2",
@@ -129,7 +146,7 @@ class Guest:
                 return response["return"]
 
     def wait(self, predicate, timeout, label):
-        end = time.monotonic() + timeout
+        end = time.monotonic() + timeout * self.slowdown
         while not STOP.is_set():
             if self.process.poll() is not None:
                 raise RuntimeError(f"QEMU exited while waiting for {label}. See run.log and console.log")
@@ -140,8 +157,8 @@ class Guest:
             STOP.wait(1)
         raise InterruptedError("Cancelled")
 
-    def remote(self, command, **kwargs):
-        return run([*self.ssh, "tester@127.0.0.1", command], log=self.log, **kwargs)
+    def remote(self, command, timeout=600, **kwargs):
+        return run([*self.ssh, "tester@127.0.0.1", command], log=self.log, timeout=timeout * self.slowdown, **kwargs)
 
     def answers(self, command):
         """A probe while the guest boots or shuts down. A hung SSH handshake means "not yet",

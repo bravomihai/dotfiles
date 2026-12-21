@@ -212,6 +212,15 @@ class CoreAndViewTests(unittest.TestCase):
         self.use(self.index | {"sway", "hyprland"})
         self.assertNotIn("sway", substitute(wanted, lambda key: main.usable(items, key, "generic"), items))
 
+    def test_device_gated_module_hides_without_the_device(self):
+        from catalog import available
+        spec = {"devices": ["/dev/kvm"]}
+        with patch("catalog.Path.exists", return_value=False):
+            self.assertFalse(available(spec, "desktop", "x86_64"))
+        with patch("catalog.Path.exists", return_value=True):
+            self.assertTrue(available(spec, "desktop", "x86_64"))
+            self.assertFalse(available(catalog()["testing"], "desktop", "aarch64"))
+
     def test_option_needs_all_its_packages(self):
         from catalog import options_for
         self.use(self.index)

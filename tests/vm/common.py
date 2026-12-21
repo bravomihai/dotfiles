@@ -12,6 +12,9 @@ HOME = Path.home()
 REPO = Path.cwd()
 STATE = Path(".local/state/dotfiles/selection.json")
 DISTRO = platform.freedesktop_os_release()["ID"]
+# Set by the host: how much slower this guest runs (an emulated CPU). Timeouts stretch, checks don't change.
+SLOWDOWN = int(os.environ.get("LAB_SLOWDOWN", "1"))
+EMULATED = SLOWDOWN > 1
 
 
 def note(text):
@@ -25,7 +28,7 @@ def skip(reason):
 
 def cmd(*args, expected=(0,), env=None, data="", timeout=180, echo=True, cwd=None):
     print("+", shlex.join(map(str, args)), flush=True)
-    p = subprocess.run(args, cwd=cwd, input=data, text=True, capture_output=True, timeout=timeout,
+    p = subprocess.run(args, cwd=cwd, input=data, text=True, capture_output=True, timeout=timeout * SLOWDOWN,
                        env={**os.environ, **(env or {})})
     if echo or p.returncode not in expected:
         print(p.stdout[-3000:], p.stderr[-1500:], flush=True)

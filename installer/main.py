@@ -479,7 +479,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         else:
             nav.graph = lambda selected: resolve(items, selected, variant, nav.saved_options, graph_only=True)
             if profile:
-                roots = nav.select("Top-level modules", labels, roots, modules=True)
+                roots = nav.select("Top-level modules", labels, roots, modules=True,
+                                   manual={k for k in labels if items[k].get("opt_in")})
             nav.roots = roots
             chooser = nav.options
     if not roots:

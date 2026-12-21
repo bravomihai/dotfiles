@@ -154,7 +154,8 @@ class ModuleTree(Scrollable):
     def describe(self, i):
         row = self.rows[i]
         if row.section:
-            keys = self.sections()[row.section]
+            # An unticked opt-in module doesn't make a section look partly chosen.
+            keys = [k for k in self.sections()[row.section] if k in self.chosen or not self.items[k].get("opt_in")]
             chosen = sum(k in self.chosen for k in keys)
             mark = "[x]" if chosen == len(keys) else "[ ]" if not chosen else "[-]"
             arrow = progress.GLYPHS["open" if row.path in self.open else "closed"]
@@ -258,7 +259,8 @@ class ModuleTree(Scrollable):
             if row.package:
                 return
             if row.section and key == 32:
-                keys = self.sections()[row.section]
+                # Opt-in modules (the VM lab's tools) are only ever ticked one by one.
+                keys = [k for k in self.sections()[row.section] if not self.items[k].get("opt_in")]
                 if all(k in self.chosen for k in keys):
                     self.chosen.difference_update(keys)
                 else:
@@ -285,7 +287,8 @@ class ModuleTree(Scrollable):
                 if row.option:
                     selection.update(keys)
                 else:
-                    selection.update(k for k in keys if k not in self.plan.modules)
+                    selection.update(k for k in keys if k not in self.plan.modules
+                                     and not self.items[k].get("opt_in"))
             else:
                 selection.difference_update(keys)
             self.refresh()

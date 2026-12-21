@@ -1,6 +1,7 @@
 name: VM lab
 
-# Manual only: every lab scenario (install, sync, recovery, desktop, boot) in disposable KVM guests.
+# Manual only: every lab scenario (install, sync, recovery, desktop, boot) in disposable guests, KVM for x86_64
+# and emulation for arm64.
 on:
   workflow_dispatch:
 
@@ -8,18 +9,20 @@ jobs:
   lab:
     name: ${{ matrix.distro }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The arm64 guest is emulated (no KVM across architectures) and needs far longer.
+    timeout-minutes: ${{ matrix.distro == 'debian-arm64' && 300 || 90 }}
     strategy:
       fail-fast: false
       matrix:
-        distro: [arch, debian, fedora]
+        distro: [arch, debian, fedora, debian-arm64]
     steps:
       - uses: actions/checkout@v6
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils cpio
+      # The lab's host packages come from the Testing module, the same list ./tests/lab checks.
+      - run: sudo apt-get update -qq && yes | ./install.sh testing
       # The runner context isn't available in job-level env, only in steps.
       - run: tests/lab -d ${{ matrix.distro }}
         env:

@@ -7,7 +7,7 @@ import tty
 
 from catalog import reasons
 from module_tree import ModuleTree, Scrollable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import progress
 import theme
@@ -63,7 +63,8 @@ class Navigation:
         chosen = self.saved.get(key, defaults) if state is None else state.chosen
         return [opt for opt in specs if opt in chosen]
 
-    def select(self, title, labels, defaults, single=False, modules=False):
+    def select(self, title, labels, defaults, single=False, modules=False, manual=()):
+        """manual: keys "a" (select all) leaves alone; they are ticked one at a time."""
         if not labels:
             raise ValueError(f"No choices for {title}")
         page = (self.scope, title, tuple(labels))
@@ -73,7 +74,7 @@ class Navigation:
         else:
             self.path = self.path[:self.index]
             if page not in self.states:
-                state = Selection(list(labels), set(defaults), single)
+                state = Selection(list(labels), set(defaults), single, manual=set(manual))
                 if single and defaults:
                     state.cursor = state.keys.index(next(iter(defaults)))
                 self.states[page] = state
@@ -107,6 +108,7 @@ class Selection(Scrollable):
     single: bool = False
     cursor: int = 0
     top: int = 0
+    manual: set = field(default_factory=set)
 
     def handle(self, key, rows):
         if key == 27:
@@ -122,7 +124,7 @@ class Selection(Scrollable):
             if key == ord(" "):
                 self.chosen.symmetric_difference_update([self.keys[self.cursor]])
             elif key == ord("a"):
-                self.chosen = set(self.keys)
+                self.chosen = set(self.keys) - self.manual | (self.chosen & self.manual)
             elif key == ord("n"):
                 self.chosen.clear()
 
@@ -291,9 +293,10 @@ def _line_select(title, labels, state, graph):
                 return [k for k in keys if k in chosen]
             continue
         if not single and answer in ("a", "n"):
+            kept = chosen & state.manual if answer == "a" else set()
             chosen.clear()
             if answer == "a":
-                chosen.update(set(keys) - automatic)
+                chosen.update(set(keys) - automatic - state.manual | kept)
             continue
         parts = answer.replace(",", " ").split()
         if not parts or not all(p.isdecimal() and 1 <= int(p) <= len(keys) for p in parts):
