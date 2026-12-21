@@ -349,27 +349,9 @@ def forget_removed(previous, items):
     return gone
 
 
-def extra_packages(home, env=None):
-    """Your own extra packages from ~/.config/dotfiles/extra-packages.txt (see bootstrap.parse_extra)."""
-    env = os.environ if env is None else env
-    path = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "dotfiles/extra-packages.txt"
-    plain, extra = bootstrap.parse_extra(path.read_text(), path) if path.is_file() else (set(), {})
-    return path, plain, extra
-
-
-def add_extras(plan, home):
-    path, plain, extra = extra_packages(home)
-    plan.packages.update(plain)
-    for source, names in extra.items():
-        plan.extra.setdefault(source, set()).update(names)
-    return path, plain | {f"{source[1]}:{n}" for source, names in extra.items() for n in names}
-
-
-def sync_packages(items, plan, home, backend, scope):
+def sync_packages(items, plan, backend):
     if not backend:
         return bootstrap.Packages(set(), set(), False)
-    if not scope:
-        add_extras(plan, home)
     installed = backend.installed(timeout=15)
     request = bootstrap.packages(plan, installed, backend, backend.index(cache_only=True))
     orphaned_services(items, plan, backend, request.skipped)
@@ -611,9 +593,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     request = bootstrap.Packages(set(), set(), False)
     system, services, groups, user_units = {}, set(), set(), set()
     if not args.configs_only:
-        extras_file, listed = add_extras(plan, home)
-        if listed:
-            report(f"Extra packages from {extras_file}:", *sorted(listed))
         installed, index = inventory() if inventory else (backend.installed(), backend.index())
         request = bootstrap.packages(plan, installed, backend, index)
         for key, units in orphaned_services(items, plan, backend, request.skipped).items():
@@ -684,7 +663,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
 
     def finish_sync():
         result = sync_report.result(plan, home, todo, desktop, conflicts, args.dry_run,
-                                    lambda: sync_packages(items, plan, home, backend, scope))
+                                    lambda: sync_packages(items, plan, backend))
         if args.json:
             return result
         sync_report.display(result)

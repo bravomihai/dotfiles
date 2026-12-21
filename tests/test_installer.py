@@ -556,16 +556,10 @@ class AppRemovalTests(unittest.TestCase):
         out = self.cli("--diff", "--dry-run", "--configs-only")
         self.assertIn("dropped from the saved selection: chatgpt", out)
 
-    def test_extra_packages_file(self):
-        import main
-        cfg = self.home/".config/dotfiles"
-        cfg.mkdir(parents=True)
-        (cfg/"extra-packages.txt").write_text("# mine\nhtop\naur:brave-bin  # browser\n\n")
-        path, plain, extra = main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})
-        self.assertEqual((plain, extra), ({"htop"}, {("pacman", "aur"): {"brave-bin"}}))
-        (cfg/"extra-packages.txt").write_text("rm -rf /\n")
-        with self.assertRaisesRegex(ValueError, "not a package name"):
-            main.extra_packages(self.home, {"XDG_CONFIG_HOME": str(self.home/".config")})
+    def test_no_personal_package_list(self):
+        self.assertFalse(hasattr(__import__("main"), "extra_packages"))
+        for path in (ROOT / "profiles").glob("*.toml"):
+            self.assertNotIn("packages", tomllib.loads(path.read_text()), path)
 
 
 class AppearanceSplitTests(unittest.TestCase):

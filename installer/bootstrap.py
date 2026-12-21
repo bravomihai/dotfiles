@@ -7,14 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import os
 import platform
-import re
 import shutil
 import subprocess
 import tempfile
 
 from apply import run
 import progress
-from catalog import PACKAGE
 
 YAY = "https://aur.archlinux.org/yay-bin.git"
 
@@ -199,26 +197,6 @@ def packages(plan, installed, backend, index=None):
         if aur:
             official.update({"git", "base-devel"} - installed)
     return Packages(official, aur, build_yay, skipped)
-
-
-def parse_extra(text, path="extra-packages.txt"):
-    """One package per line, # comments. "aur:name" is an AUR package (pacman only).
-
-    Returns (common names, {(backend, source): names}) in the same shape modules use.
-    """
-    plain, extra = set(), {}
-    for number, line in enumerate(text.splitlines(), 1):
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        source, _, name = line.rpartition(":")
-        if source not in ("", "aur") or not re.fullmatch(PACKAGE, name):
-            raise ValueError(f"{path}:{number}: not a package name: {line}")
-        if source:
-            extra.setdefault(("pacman", source), set()).add(name)
-        else:
-            plain.add(name)
-    return plain, extra
 
 
 def review_helper(tmp):

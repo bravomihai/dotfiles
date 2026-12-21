@@ -231,15 +231,7 @@ ls /sys/class/power_supply
 
 ## Your own apps
 
-The installer sets up the system, not your apps: browsers, password managers, chat clients and the like are yours to install afterwards. To have them come along on every machine anyway, list them in `~/.config/dotfiles/extra-packages.txt` (it lives outside the repo, so it never gets committed):
-
-```text
-# one package per line
-htop
-aur:brave-bin      # AUR, only used where pacman is the package manager
-```
-
-Plain names go through the same backend as module packages (skipped and reported if your distro doesn't have them). The list shows up in the plan as "Extra packages" and installs with everything else.
+The installer sets up the system, not your apps. It installs only what the selected modules need. Browsers, password managers, chat clients and the like are yours to install with your package manager, and there is no list of personal packages to keep in sync.
 
 ## Which profile a machine gets
 
