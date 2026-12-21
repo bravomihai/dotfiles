@@ -1,6 +1,0 @@
-name = "Tailscale"
-category = "System"
-packages = ["tailscale"]
-core = ["tailscale"]
-services = ["tailscaled.service"]
-# tailscale up needs an interactive login, so it stays manual.

@@ -114,31 +114,9 @@ fd = "fd-find"
 
 ## 3. Server variant modules
 
-**What.** The Pi's profile uses the `server` variant and is usable on any headless distro.
+The server profile `dutchman` installs Bash, Git, minimal Neovim, journald limits and auto-sync. It selects automatic updates where apt or dnf supports them. Neovim starts without plugins or development tools on servers.
 
-| Module | Status | Notes |
-| --- | --- | --- |
-| `bash`, `git`, `nvim`, `tmux`, CLI tools | reuse | `nvim` options like `clipboard` (wl-clipboard) need `variants` excluding `server` |
-| `firewall` | new | `nftables` ruleset, or `ufw` on Debian-likes; allow SSH + tailscale interface |
-| `auto-updates` | new | `unattended-upgrades` (apt) / `dnf-automatic` (dnf); rolling distros (pacman): none, report pending updates only |
-| `tailscale` | new | install + enable `tailscaled`; `tailscale up` stays manual (needs auth) |
-| `docker` / `podman` | fix + new | **actually enable the service and add the user to the `docker` group**; current `modules/docker` does neither |
-| `fail2ban` | new, optional | off by default if SSH is tailscale-only |
-| `journald` | new | `/etc/systemd/journald.conf.d/` with `SystemMaxUse=` to spare the SD card |
-| GUI/hardware modules | skip | hyprland, waybar, kitty, openrgb, cuda, … |
-| Pi extras | later | `log2ram`, temperature monitoring |
-
-Out of scope, just noted for later: AdGuard Home or Pi-hole as ad-blocking DNS served over tailscale, and Jellyfin.
-
-**Decisions.**
-- Adding a user to a group is a new manifest capability (e.g. `groups = ["docker"]`), run through `sudo usermod -aG`, shown in the plan like services are.
-- `system/` currently only allows `etc/` targets (`collect_files`). That stays; every server module above fits in `/etc`.
-- `deploy_system` installs everything mode `0644`. sshd drop-ins are fine with that; anything needing `0600` needs a per-file mode key.
-
-**Open questions.**
-- Docker or Podman as the default on the Pi?
-- nftables everywhere (one ruleset) vs ufw on Debian (friendlier)?
-- How does a firewall module avoid locking you out over SSH on first apply (apply with a rollback timer)?
+Docker and Compose are included in `blackpearl` and `silentmary`. The Docker module remains independently selectable. The installer only enables requested services and adds group memberships. It leaves existing system configuration, services and packages in place when a module is retired.
 
 ## 4. `--unmanaged` and `--adopt`
 
@@ -344,7 +322,7 @@ sequenceDiagram
 | 2 | Variants as one constant + `server` + CPU arch gating (§1) | Pi |
 | 3 | Package backends + name maps (§2); CI dry-runs now include packages | Pi |
 | 4 | Profile resolution + `hosts/` (§6) | per-machine runs without flags |
-| 5 | Server modules, docker fix first (§3) | Pi bring-up |
+| 5 | Server modules (§3) | Pi bring-up |
 | 6 | `--restore` (§5) | safer experimentation |
 | 7 | `--diff` (§7) | auto-sync confidence |
 | 8 | Auto-sync (§10) | hands-off machines |
@@ -357,7 +335,6 @@ The Pi is blocked on steps 2 and 3.
 
 - Variants as data or a constant?
 - Package maps keyed by distro `ID` or by backend?
-- Docker vs Podman on the Pi; nftables vs ufw; how to avoid SSH lockout on firewall apply.
 - arm64 CI runners vs emulation; nightly VM or manual only.
 - Initramfs tool detection by installed binary or by distro.
 
@@ -370,9 +347,6 @@ The Pi is blocked on steps 2 and 3.
 | Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
 | Backend-only modules | new `backends = [...]` key (paccache, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
 | Host files vs real hostnames | `$DOTFILES_HOST` → hostname, first run only; `config.toml` keeps the profile afterwards | the pointer file was a hand-made local file; the menu now records the choice |
-| Docker vs Podman | Docker | existing module, fixed |
-| nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
-| Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
 | Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |

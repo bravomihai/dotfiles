@@ -32,11 +32,9 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | [`autosync`](#auto-sync-dotfiles-autosync) | Auto-sync dotfiles | System | all |
 | [`dnf-automatic`](#automatic-updates-dnf-dnf-automatic) | Automatic updates (dnf) | System | all |
 | [`fail2ban`](#fail2ban-for-ssh-fail2ban) | fail2ban for SSH | System | all |
-| [`firewall`](#firewall-nftables-ssh-and-tailscale-only-firewall) | Firewall (nftables): SSH and Tailscale only | System | all |
 | [`journald`](#journal-size-cap-journald) | Journal size cap | System | all |
 | [`openrgb`](#early-rgb-in-the-initramfs-openrgb) | Early RGB in the initramfs | System | `desktop` |
 | [`paccache`](#weekly-package-cache-cleanup-paccache) | Weekly package cache cleanup | System | all |
-| [`tailscale`](#tailscale-tailscale) | Tailscale | System | all |
 | [`unattended-upgrades`](#automatic-security-updates-apt-unattended-upgrades) | Automatic security updates (apt) | System | all |
 | [`yay`](#aur-helper-yay-yay) | AUR helper (yay) | System | all |
 
@@ -224,16 +222,20 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 
 ### Neovim (`nvim`)
 
-- Packages: `neovim`, `git`, `ripgrep`, `tree-sitter-cli`, `imagemagick`, `mermaid-cli`
+- Packages: `neovim`, `git`, `ripgrep`
 - Required packages: `neovim`
 
 | Option | Default | Variants | Adds packages and modules |
 | --- | --- | --- | --- |
-| Python LSP (`python`) | on | all | `pyright` |
-| TypeScript LSP and npm lint (`typescript`) | on | all | `typescript-language-server`, `typescript`, `npm` |
-| C/C++ LSP and formatting (`cpp`) | on | all | module `clang` |
-| Arduino LSP (`arduino`) | on | all | `arduino-cli`, `arduino-language-server`, `clang` |
+| Python LSP (`python`) | on | `desktop`, `laptop`, `generic` | `pyright` |
+| TypeScript LSP and npm lint (`typescript`) | on | `desktop`, `laptop`, `generic` | `typescript-language-server`, `typescript`, `npm` |
+| C/C++ LSP and formatting (`cpp`) | on | `desktop`, `laptop`, `generic` | module `clang` |
+| Arduino LSP (`arduino`) | on | `desktop`, `laptop`, `generic` | `arduino-cli`, `arduino-language-server`, `clang` |
 | Wayland clipboard (`clipboard`) | on | `desktop`, `laptop`, `generic` | `wl-clipboard` |
+
+| Setting | Default | Delivery | Variant values |
+| --- | --- | --- | --- |
+| `minimal` | `false` | include | server: `true` |
 
 ### Python and uv (`python`)
 
@@ -275,12 +277,6 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Required packages: `fail2ban`
 - Services: `fail2ban.service`
 
-### Firewall (nftables): SSH and Tailscale only (`firewall`)
-
-- Packages: `nftables`
-- Required packages: `nftables`
-- Services: `dotfiles-firewall.service`
-
 ### Journal size cap (`journald`)
 
 
@@ -297,12 +293,6 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Package managers: `pacman`
 - Packages: `pacman-contrib`
 - Services: `paccache.timer`
-
-### Tailscale (`tailscale`)
-
-- Packages: `tailscale`
-- Required packages: `tailscale`
-- Services: `tailscaled.service`
 
 ### Automatic security updates (apt) (`unattended-upgrades`)
 

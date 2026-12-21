@@ -1,22 +1,30 @@
 name = "Neovim"
 category = "Development"
-packages = ["neovim", "git", "ripgrep", "tree-sitter-cli", "imagemagick", "mermaid-cli"]
+packages = ["neovim", "git", "ripgrep"]
 core = ["neovim"]
 values = ".config/nvim/dotfiles_options.lua"
 
+[settings.minimal]
+default = false
+delivery = "include"
+
 [options.python]
+variants = ["desktop", "laptop", "generic"]
 name = "Python LSP"
 packages = ["pyright"]
 
 [options.typescript]
+variants = ["desktop", "laptop", "generic"]
 name = "TypeScript LSP and npm lint"
 packages = ["typescript-language-server", "typescript", "npm"]
 
 [options.cpp]
+variants = ["desktop", "laptop", "generic"]
 name = "C/C++ LSP and formatting"
 modules = ["clang"]
 
 [options.arduino]
+variants = ["desktop", "laptop", "generic"]
 name = "Arduino LSP"
 packages = ["arduino-cli", "arduino-language-server", "clang"]
 

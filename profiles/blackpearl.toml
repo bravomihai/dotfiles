@@ -1,5 +1,5 @@
 variant = "desktop"
-modules = ["bash", "git", "nvim", "hyprland", "gtk", "qt", "waybar", "mako", "hypr-look", "hypr-animations", "paccache", "autosync", "openrgb", "yay"]
+modules = ["bash", "git", "nvim", "docker", "hyprland", "gtk", "qt", "waybar", "mako", "hypr-look", "hypr-animations", "paccache", "autosync", "openrgb", "yay"]
 
 # Two 180 Hz AOC displays, matched by description so the connector order doesn't matter.
 [settings.hyprland]

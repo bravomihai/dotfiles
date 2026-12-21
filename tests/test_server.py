@@ -3,10 +3,7 @@ import grp
 import os
 from pathlib import Path
 import pwd
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -27,10 +24,25 @@ class ServerPlanTests(unittest.TestCase):
         modules = read(ROOT / "profiles/dutchman.toml", {"variant", "modules"})["modules"]
         plan = resolve(catalog(), modules, "server")
         self.assertFalse(plan.links.keys() & {Path(".config/hypr/hyprland.lua")})
-        targets = {str(p) for p in plan.system}
-        for path in ("etc/dotfiles/nftables.conf",
-                     "etc/systemd/journald.conf.d/10-dotfiles.conf"):
-            self.assertIn(path, targets)
+        self.assertIn(Path("etc/systemd/journald.conf.d/10-dotfiles.conf"), plan.system)
+        self.assertEqual(set(modules), {"bash", "git", "nvim", "journald", "autosync",
+                                        "unattended-upgrades", "dnf-automatic"})
+        self.assertFalse(plan.groups)
+        self.assertTrue(plan.values["nvim"]["minimal"])
+        self.assertEqual(plan.modules["nvim"], [])
+        self.assertFalse(plan.packages & {"docker", "docker-compose", "pyright", "npm", "clang",
+                                          "tree-sitter-cli", "imagemagick", "mermaid-cli", "arduino-cli"})
+
+    def test_graphical_profiles_include_docker_and_full_editor(self):
+        for name, variant in (("blackpearl", "desktop"), ("silentmary", "laptop")):
+            spec = read(ROOT / f"profiles/{name}.toml", {"variant", "modules", "settings"})
+            self.assertEqual(spec["variant"], variant)
+            self.assertIn("docker", spec["modules"])
+            plan = resolve(catalog(), ["nvim", "docker"], variant)
+            self.assertTrue({"docker", "docker-compose", "pyright", "mermaid-cli"} <= plan.packages)
+            self.assertIn("docker.service", plan.services)
+            self.assertIn("docker", plan.groups)
+            self.assertFalse(plan.values["nvim"]["minimal"])
 
 
 class CapabilityTests(unittest.TestCase):
@@ -61,20 +73,6 @@ class KernelTests(unittest.TestCase):
         with patch("apply.kernel_replaced", return_value=False):
             apply.start_services({"docker.service"})
         run.assert_called_once_with("sudo", "systemctl", "enable", "--now", "docker.service")
-
-
-class SyntaxTests(unittest.TestCase):
-    def test_nftables_ruleset_loads_twice(self):
-        ruleset = ROOT / "modules/firewall/system/etc/dotfiles/nftables.conf"
-        if not shutil.which("nft") or not shutil.which("unshare"):
-            self.skipTest("nft or unshare missing")
-        # A private network namespace: loads for real without touching the host's firewall.
-        proc = subprocess.run(["unshare", "-rn", "sh", "-c", f"nft -f {ruleset} && nft -f {ruleset}"],
-                              capture_output=True, text=True)
-        if "Operation not permitted" in proc.stderr and "unshare" in proc.stderr:
-            self.skipTest("user namespaces unavailable")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-
 
 
 if __name__ == "__main__":

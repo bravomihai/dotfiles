@@ -118,7 +118,7 @@ Every run that changes home files keeps a backup in `$XDG_STATE_HOME/dotfiles/ba
 
 **Laptops.** Check the hardware before the first run (`lspci -nnk | grep -EA3 'VGA|3D|Display'`, `ls /sys/class/backlight`), and after starting the desktop check `hyprctl monitors`, `brightnessctl --list` and `./install.sh --health`. The installer doesn't configure GPU drivers, networking or a login manager.
 
-**Servers.** Docker adds you to the `docker` group (log out and back in). The firewall uses its own nftables table and always keeps port 22 open. `tailscale up` stays manual.
+**Docker.** Blackpearl and Silentmary include Docker and Compose. The module enables Docker and adds you to the docker group. Log out and back in afterwards. Dutchman leaves Docker optional. Removing a module from the repository leaves installed packages, services and system files alone.
 
 **Early RGB.** The `openrgb` module (desktop, x86_64) installs a unit and hooks for whichever initramfs tool is present (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor and find the right Qt plugin. When those files change, the plan shows the initramfs rebuild and runs it after you confirm. Activation stays yours:
 

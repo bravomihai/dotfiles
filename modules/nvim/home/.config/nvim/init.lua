@@ -19,6 +19,9 @@ vim.opt.relativenumber = true
 -- Clipboard
 if features.clipboard then vim.opt.clipboard:append("unnamedplus") end
 
+-- A headless server only needs the editor settings above.
+if features.minimal then return end
+
 -- Plugins
 
 -- Runs before vim.pack.add so the hook also fires on first install.

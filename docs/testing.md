@@ -44,7 +44,7 @@ That's the whole interface: an optional scenario, `-d`/`--distro` and `--debug` 
 
 | Scenario | Proves |
 | --- | --- |
-| `install` | a real install of the server profile (`DOTFILES_HOST=vm`), reboot, services, `--sync` repairing a removed link, a repeat install that changes nothing, `--health` |
+| `install` | an explicit `dutchman` install with a headless Neovim startup check, reboot, services, `--sync` repairing a removed link, a repeat install that changes nothing, `--health` |
 | `sync` | `--sync` repairs; auto-sync against a bare remote inside the guest with throwaway keys: timer stays active with empty or malformed keys, pausing skips the fetch, adding a key allows the next run, removing the last key blocks updates, manual timer stop verified, unsigned and unknown-key commits refused, a dirty checkout or edited generated file blocks the update, an interrupted sync is retried, pending package work is reported, unpushed work is never overwritten |
 | `recovery` | a personal edit to a managed file: `--diff` shows it, `--sync` refuses to overwrite it, the interactive diff replaces it with a backup, `--restore` brings it back and won't clobber a newer edit, `--remove` detaches one module only |
 | `desktop` | desktop vs laptop configuration, then a real Hyprland session (Arch) or the Sway session that stands in for it (Debian, Fedora) on a virtual display: config errors or Sway's socket, monitors, Waybar, GTK and Qt themes (the Qt one through `environment.d` under Sway), PipeWire, portals, a notification, a Kitty window, health checks and a screenshot |

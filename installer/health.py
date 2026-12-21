@@ -288,7 +288,7 @@ def development(report, plan):
     needed = {exe for mod in plan.modules for exe in commands.get(mod, [])}
     if "pnpm" in plan.modules.get("node", []):
         needed.add("pnpm")
-    if "nvim" in plan.modules:
+    if "nvim" in plan.modules and not plan.values.get("nvim", {}).get("minimal"):
         # Probe the exact API without loading user configuration, plugins or ShaDa.
         with tempfile.TemporaryDirectory() as tmp:
             result = query("nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n",
