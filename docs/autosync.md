@@ -37,7 +37,7 @@ You commit and push to `main`. When CI passes on a push to `main` (every contain
 
 ## Trust
 
-A machine trusts the keys in its own `~/.config/dotfiles/allowed_signers`, never a file in the repo, so no commit can vouch for itself. Updates are checked with `git verify-commit` against that file.
+A machine trusts the keys in its own `~/.config/dotfiles/allowed_signers`, never a file in the repo, so no commit can vouch for itself. The installer, health check and sync service use OpenSSH's `ssh-keygen` to check the public key data. Updates are checked with `git verify-commit` against that file.
 
 You fill it, on every machine, by hand. When the file is missing, the installer creates it with only a comment that explains what it is and the line format. It never writes a key into it, not even your own `user.signingkey`, and never changes it once it exists. A machine that never commits, such as a server, needs no signing key of its own, only this file.
 

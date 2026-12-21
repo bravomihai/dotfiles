@@ -4,10 +4,10 @@ The installer creates it empty (only comments) when it is missing and never touc
 are the user's to add. It never comes from the repository, so no commit can add a signer. The timer runs
 independently of the signer list. Each invocation checks trust before fetching.
 """
-import base64
-import binascii
 import os
 from pathlib import Path
+import shutil
+import subprocess
 
 TYPES = ("ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-")
 
@@ -62,14 +62,19 @@ def keys(target=None):
         fields = raw.split()
         if not fields or fields[0].startswith("#"):
             continue
-        for i, field in enumerate(fields[1:-1], 1):
-            if field.startswith(TYPES):
-                try:
-                    base64.b64decode(fields[i + 1], validate=True)
-                except (binascii.Error, ValueError):
-                    break
-                found.append(f"{field} {fields[i + 1]}")
-                break
+        # Only the key immediately after the principal and optional options counts.
+        # Let OpenSSH decode it and check that the declared type matches the key.
+        i = 1 if len(fields) > 1 and fields[1].startswith(TYPES) else 2
+        if len(fields) <= i + 1 or not fields[i].startswith(TYPES):
+            continue
+        key = " ".join(fields[i:i + 2])
+        try:
+            check = subprocess.run(["ssh-keygen", "-l", "-f", "-"], input=key + "\n", text=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if check.returncode == 0:
+            found.append(key)
     return found
 
 
@@ -77,10 +82,19 @@ def trusted(target=None):
     return bool(keys(target))
 
 
+def problem(target=None):
+    """Explain a failed trust check without telling users to replace keys when OpenSSH is missing."""
+    target = target or path()
+    if not target.exists():
+        return f"{target} doesn't exist"
+    if not shutil.which("ssh-keygen"):
+        return "Install the OpenSSH client to validate trusted keys with ssh-keygen"
+    return f"{target} has no valid key"
+
+
 def hint(target=None):
     """How to allow signed updates on the next run."""
     target = target or path()
-    state = "has no valid key" if target.exists() else "doesn't exist"
-    return (f"Auto-sync needs a trusted key: {target} {state}. Add the public key that signs your commits,\n"
+    return (f"Auto-sync needs a trusted key. {problem(target)}. Add the public key that signs your commits,\n"
             "one line per key as in its .pub file. The next run reads this file automatically.\n"
             f"  {line('ssh-ed25519 AAAA…').strip()}")

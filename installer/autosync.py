@@ -78,8 +78,7 @@ def sync():
         print(f"auto-sync is off in {machine.path()}")
         return 0
     if not signers.trusted():
-        state = "has no valid key" if signers.path().exists() else "is missing"
-        notify("dotfiles sync skipped", f"{signers.path()} {state}: ./install.sh --health autosync says how to fix it")
+        notify("dotfiles sync skipped", f"{signers.problem()}. Run ./install.sh --health autosync for details.")
         return 1
     branch = git("branch", "--show-current").stdout.strip()
     if branch != config["branch"]:

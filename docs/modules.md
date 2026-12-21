@@ -256,7 +256,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 
 ### Auto-sync dotfiles (`autosync`)
 
-- Packages: `git`, `python`
+- Packages: `git`, `python`, `openssh`
 - User services: `dotfiles-sync.timer`
 
 | Setting | Default | Delivery | Variant values |

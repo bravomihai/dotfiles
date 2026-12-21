@@ -207,19 +207,28 @@ class SignerListTests(unittest.TestCase):
             self.assertEqual(target.read_text(), "mine\n")
             self.assertIn("doesn't exist", signers.hint(Path(tmp) / "missing"))
 
-    def test_only_well_formed_key_lines_count(self):
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen needed")
+    def test_openssh_validates_each_public_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "allowed_signers"
-            target.write_text(
-                "# * namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"
-                "\n"
-                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"                       # no principal
-                "* namespaces=\"git\" ssh-ed25519 AAAA…\n"                 # placeholder, not base64
-                "* namespaces=\"git\" ssh-ed25519\n"                       # no key
-                "* namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@laptop\n"
-                "me@pi ecdsa-sha2-nistp256 AAAAE2VjZHNh\n")
-            self.assertEqual(signers.keys(target), ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5", "ecdsa-sha2-nistp256 AAAAE2VjZHNh"])
-            self.assertFalse(signers.trusted(Path(tmp) / "missing"))
+            valid = []
+            for kind in ("ed25519", "rsa", "ecdsa"):
+                path = Path(tmp) / kind
+                subprocess.run(["ssh-keygen", "-q", "-t", kind, "-N", "", "-f", path], check=True)
+                valid.append(" ".join(path.with_suffix(".pub").read_text().split()[:2]))
+            malformed = ("# " + signers.line(valid[0]), valid[0], "* ssh-ed25519",
+                         "* ssh-ed25519 !!!", "* ssh-ed25519 AAAA",
+                         signers.line(valid[0].replace("ssh-ed25519", "ssh-rsa")))
+            for entry in malformed:
+                with self.subTest(entry=entry):
+                    target.write_text(entry + "\n")
+                    self.assertFalse(signers.trusted(target))
+            target.write_text(signers.line(valid[0]) + "* ssh-ed25519 AAAA\n"
+                              + f"server {valid[1]} comment\n" + signers.line(valid[2]))
+            self.assertEqual(signers.keys(target), valid)
+            with patch.dict(os.environ, {"PATH": ""}):
+                self.assertFalse(signers.trusted(target))
+                self.assertIn("ssh-keygen", signers.hint(target))
 
 
 class BranchDefaultTests(unittest.TestCase):

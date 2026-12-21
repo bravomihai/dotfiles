@@ -168,8 +168,7 @@ def automation(report, home):
         return
     trusted = signers.path()
     if not signers.trusted(trusted):
-        state = "has no valid key" if trusted.exists() else "doesn't exist"
-        report.add("automation.signers", "warn", f"Auto-sync cannot apply updates. {trusted} {state}.", signers.hint(trusted))
+        report.add("automation.signers", "warn", "Auto-sync cannot apply updates.", signers.hint(trusted))
         return
     if not (ROOT / ".git").exists():
         report.add("automation.git", "skip", "No Git metadata in this copy.",

@@ -8,9 +8,9 @@ set -eu
 # gsettings + schemas: the apply tests write GTK preferences through them.
 . /etc/os-release
 case "$ID" in
-    arch) pacman -Syu --noconfirm --needed python python-pytest stow git glib2 gsettings-desktop-schemas >/dev/null ;;
-    fedora) dnf install -y -q python3 python3-pytest stow git util-linux glib2 gsettings-desktop-schemas ;;
-    debian) apt-get update -qq && apt-get install -y -qq python3 python3-pytest stow git libglib2.0-bin gsettings-desktop-schemas >/dev/null ;;
+    arch) pacman -Syu --noconfirm --needed python python-pytest stow git openssh glib2 gsettings-desktop-schemas >/dev/null ;;
+    fedora) dnf install -y -q python3 python3-pytest stow git openssh-clients util-linux glib2 gsettings-desktop-schemas ;;
+    debian) apt-get update -qq && apt-get install -y -qq python3 python3-pytest stow git openssh-client libglib2.0-bin gsettings-desktop-schemas >/dev/null ;;
     *) echo "No CI recipe for $ID" >&2; exit 1 ;;
 esac
 
