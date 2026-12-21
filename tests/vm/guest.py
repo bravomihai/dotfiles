@@ -142,6 +142,9 @@ class Guest:
         self.wait(lambda: self.remote('test "$(cat ~/before-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"',
                                       check=False, timeout=12) == 0, 300, "a new boot ID")
         self.ready()
+        # SSH may be up while Docker is still activating. Health checks inspect individual units.
+        self.remote("systemctl is-system-running --wait || test $(systemctl is-system-running) = degraded",
+                    timeout=180)
 
     def provision(self, distro, files):
         self.remote("cloud-init status --wait", timeout=240)

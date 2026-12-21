@@ -1,7 +1,7 @@
 """Exercise the actual Hyprland session on a virtual display."""
 import json
 import os
-from pathlib import Path
+import sys
 import subprocess
 import time
 
@@ -76,14 +76,14 @@ def run():
     for name in ("silentmary", "blackpearl"):
         profile_home(name, variants)
     note("Desktop and laptop variants verified.")
-    if DISTRO == "debian":
-        available = cmd("apt-cache", "pkgnames", echo=False).splitlines()
-    elif DISTRO == "fedora":
-        available = cmd("dnf", "-q", "repoquery", "--qf", "%{name}", "hyprland", echo=False).splitlines()
-    else:
-        available = cmd("pacman", "-Slq", echo=False).splitlines()
+    # Match the installer, including its exclusion of backports-only packages.
+    sys.path.insert(0, "installer")
+    import bootstrap
+    available = bootstrap.detect().index()
+    if not available:
+        raise RuntimeError("Cannot determine Hyprland availability")
     if "hyprland" not in available:
-        skip("Hyprland unavailable in this distribution's enabled repositories.")
+        skip("Hyprland unavailable in the installer package index.")
     install("--profile", "generic")
     if DISTRO == "arch":
         cmd("sudo", "-n", "pacman", "-S", "--needed", "--noconfirm", "mesa", "libnotify", "grim",
