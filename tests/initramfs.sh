@@ -25,7 +25,7 @@ arch)
     list=$(lsinitcpio /tmp/test.img)
     ;;
 fedora)
-    dnf install -y -q dracut kernel-core openrgb >/dev/null
+    dnf install -y -q dracut kernel-core kernel-modules openrgb >/dev/null
     cp -r "$module/initramfs/dracut/etc/." /etc/
     kver=$(ls /usr/lib/modules | head -1)
     dracut --force --no-hostonly --kver "$kver" /tmp/test.img >/tmp/build.log 2>&1 || { cat /tmp/build.log; exit 1; }
@@ -42,4 +42,9 @@ for want in usr/bin/openrgb libqoffscreen.so etc/systemd/system/openrgb-early.se
             etc/openrgb/profiles/early-rgb.json i2c-dev "$driver"; do
     if printf '%s\n' "$list" | grep -q -- "$want"; then echo "ok   $want"; else echo "MISS $want"; status=1; fi
 done
+if [ "${LAB_EXPORT_KERNEL:-}" = 1 ]; then
+    kernel="/usr/lib/modules/$kver/vmlinuz"
+    [ -f "$kernel" ] || kernel="/boot/vmlinuz-$kver"
+    install -m600 "$kernel" /tmp/kernel
+fi
 exit $status
