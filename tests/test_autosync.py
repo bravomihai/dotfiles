@@ -169,6 +169,7 @@ class SyncTests(unittest.TestCase):
 
     def test_disabled_in_config_does_nothing(self):
         self.commit("good", "second")
+        self.signers.unlink()  # A paused timer invocation should not report missing keys.
         machine.save({"profile": None, "autosync": {**machine.AUTOSYNC, "enabled": False}})
         self.assertEqual(self.run_sync(), (0, None))
         self.assertEqual((self.machine / "file").read_text(), "init")

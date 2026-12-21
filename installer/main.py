@@ -239,8 +239,8 @@ def health_command(args, items, profiles, parser):
         if not roots:
             raise ValueError("No compatible modules")
         plan = resolve(items, roots, variant, choose, profile=profile or config["profile"] or previous.get("profile"))
-        if "autosync" in plan.modules and not (config["autosync"]["enabled"] and signers.trusted()):
-            plan.user_services.discard("dotfiles-sync.timer")  # Off by design; automation.signers says why.
+        if "autosync" in plan.modules and not config["autosync"]["enabled"]:
+            plan.user_services.discard("dotfiles-sync.timer")
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
         report.scope = dict(profile=profile, variant=variant, modules=list(plan.modules),
                             source="modules" if scoped else "saved" if replay else "profile")
@@ -556,7 +556,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         plan.user_services.discard("dotfiles-sync.timer")
         report(f"Auto-sync is off in {machine.path()}", keep=True)
     elif "autosync" in plan.modules and not args.remove and not signers.trusted():
-        plan.user_services.discard("dotfiles-sync.timer")
         report(signers.hint(), keep=True)
     if args.remove:
         remaining = [k for k in previous.get("roots", []) if k not in roots]

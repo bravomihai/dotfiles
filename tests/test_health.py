@@ -50,17 +50,18 @@ class HealthCLI(unittest.TestCase):
                 self.assertTrue("list-units" in line or line == f"-C {ROOT} rev-parse HEAD", line)
         return result["scope"], {c["id"]: c for c in result["checks"]}
 
-    def test_autosync_off_without_signer_list_or_by_config(self):
+    def test_autosync_checks_timer_without_keys_unless_disabled(self):
         _, checks = self.report("autosync")
         self.assertEqual(checks["automation.signers"]["status"], "warn")
         self.assertIn('* namespaces="git" ssh-ed25519', checks["automation.signers"]["fix"])
-        self.assertNotIn("services.user.dotfiles-sync.timer", checks)
+        self.assertEqual(checks["services.user"]["status"], "skip")  # Unreachable user bus.
         config = self.home / ".config/dotfiles/config.toml"
         config.parent.mkdir(parents=True)
         config.write_text("[autosync]\nenabled = false\n")
         _, checks = self.report("autosync")
         self.assertEqual(checks["automation.enabled"]["status"], "skip")
         self.assertNotIn("automation.signers", checks)
+        self.assertNotIn("services.user", checks)
 
     def test_unconfigured_no_install(self):
         scope, checks = self.report()

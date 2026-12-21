@@ -19,18 +19,20 @@ def updates(tmp):
     for name in ("trusted", "unknown"):
         cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp / name)
     # Trust is only what the user writes into allowed_signers. A first install creates it with comments only,
-    # and auto-sync stays off, even with a signing key in the Git config, until a key is added by hand.
+    # even with a signing key in Git config. The timer starts independently of trust.
     cmd("git", "config", "--global", "gpg.format", "ssh")
     cmd("git", "config", "--global", "user.signingkey", tmp / "trusted.pub")
     signers = HOME / ".config/dotfiles/allowed_signers"
     signers.unlink(missing_ok=True)
-    assert "Auto-sync stays off" in install("autosync", "--configs-only")
+    assert "Auto-sync needs a trusted key" in install("autosync")
+    timer = "dotfiles-sync.timer"
+    service = "dotfiles-sync.service"
+    cmd("systemctl", "--user", "is-enabled", timer)
+    cmd("systemctl", "--user", "is-active", timer)
     header = signers.read_text()
     assert header.startswith("#") and all(l.startswith("#") or not l.strip() for l in header.splitlines()), header
     trusted = (tmp / "trusted.pub").read_text().split()
-    signers.write_text(header + f'* namespaces="git" {trusted[0]} {trusted[1]}\n')
-    assert "Auto-sync stays off" not in install("autosync", "--configs-only")
-    assert signers.read_text().endswith(f"{trusted[1]}\n")
+    authorized = header + f'* namespaces="git" {trusted[0]} {trusted[1]}\n'
     config = (HOME / ".config/dotfiles/config.toml").read_text()
     # No checkout yet, so auto-sync defaults to stable, the branch CI fast-forwards; this remote serves it.
     assert 'remote = "origin"' in config and 'branch = "stable"' in config, config
@@ -70,6 +72,16 @@ def updates(tmp):
         assert message in text, text
 
     first = git("rev-parse", "HEAD")
+    cmd("systemctl", "--user", "start", service, expected=(1,))
+    assert cmd("systemctl", "--user", "show", "-p", "ExecMainStatus", "--value", service) == "1"
+    cmd("systemctl", "--user", "is-active", timer)
+    assert not Path(".git/FETCH_HEAD").exists()
+    signers.write_text(authorized)
+    cmd("systemctl", "--user", "start", service)
+    assert Path(".git/FETCH_HEAD").is_file()
+    # Prevent a scheduled run racing the synthetic commits below.
+    cmd("systemctl", "--user", "stop", timer)
+    note("The timer survived a missing key and the service recovered without reinstalling.")
     for key in ("", "unknown"):
         update(key or "unsigned", key)
         auto(1, "not signed")
@@ -91,8 +103,13 @@ def updates(tmp):
     auto(0, "retry after interrupted sync")
     assert target.read_text() == "approved" and not marker.exists()
     assert sync()["pending"]["packages"]  # Config-only setup deliberately lacks development packages.
-    update("accepted")
+    accepted = update("accepted")
+    signers.write_text(header)
+    auto(1, "has no valid key")
+    assert git("rev-parse", "HEAD") == tip and target.read_text() == "approved"
+    signers.write_text(authorized)
     auto(0, "Manual installation needed")
+    assert git("rev-parse", "HEAD") == accepted
     assert target.read_text() == "accepted"
     update("divergent")
     git("commit", "-S", "--allow-empty", "-m", "test: local work")

@@ -1,8 +1,8 @@
 """Who may sign updates: ~/.config/dotfiles/allowed_signers, the one source of trust for install and sync.
 
 The installer creates it empty (only comments) when it is missing and never touches it again: the keys
-are the user's to add. It never comes from the repository, so no commit can add a signer. Auto-sync runs
-only while the file holds at least one valid key.
+are the user's to add. It never comes from the repository, so no commit can add a signer. The timer runs
+independently of the signer list. Each invocation checks trust before fetching.
 """
 import base64
 import binascii
@@ -25,8 +25,8 @@ def line(key):
 HEADER = """\
 # Trusted signers for this machine's dotfiles auto-sync.
 #
-# Auto-sync only installs commits signed by one of the keys listed here. Nothing else adds keys:
-# not the installer, not the repository. Until this file holds a valid key, auto-sync stays off.
+# Auto-sync only installs commits signed by one of the keys listed here. The installer never adds a key.
+# Each sync attempt fails until you add a trusted key.
 #
 # One line per key: who (* for anyone), the namespace, then the public key as in its .pub file:
 #   * namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop
@@ -34,7 +34,7 @@ HEADER = """\
 # Your public key is the .pub file next to the SSH key you sign commits with, for example
 # `cat ~/.ssh/id_ed25519.pub`, or `git config --global user.signingkey` on the machine you commit from.
 # A key kept in 1Password: open the SSH key item and copy its public key.
-# After adding a key, run ./install.sh again to start the auto-sync timer.
+# The next scheduled run picks up changes to this file automatically.
 """
 
 def create(target=None):
@@ -78,9 +78,9 @@ def trusted(target=None):
 
 
 def hint(target=None):
-    """Why auto-sync is off and how to turn it on."""
+    """How to allow signed updates on the next run."""
     target = target or path()
     state = "has no valid key" if target.exists() else "doesn't exist"
-    return (f"Auto-sync stays off: {target} {state}. Add the public key that signs your commits,\n"
-            "one line per key (the key as in your .pub file), then run ./install.sh again:\n"
+    return (f"Auto-sync needs a trusted key: {target} {state}. Add the public key that signs your commits,\n"
+            "one line per key as in its .pub file. The next run reads this file automatically.\n"
             f"  {line('ssh-ed25519 AAAA…').strip()}")

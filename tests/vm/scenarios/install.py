@@ -8,7 +8,7 @@ HOST = {"DOTFILES_HOST": "vm"}
 def run():
     # Every profile's preview and config-only diff run in container CI on each distro; here, the real install.
     # A server never commits: no Git signing key here. Its user writes the trusted public key into
-    # allowed_signers by hand before the first install, and that alone turns auto-sync on.
+    # allowed_signers by hand before the first install. The installer must preserve it.
     cmd("git", "config", "--global", "--unset-all", "user.signingkey", expected=(0, 5))
     (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
     cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOME / ".ssh/author")
@@ -17,7 +17,7 @@ def run():
     signers.parent.mkdir(parents=True, exist_ok=True)
     signers.write_text(f'* namespaces="git" {author[0]} {author[1]}\n')
     out = install(env=HOST)
-    assert "Auto-sync stays off" not in out, out
+    assert "Auto-sync needs a trusted key" not in out, out
     assert json.loads((HOME / STATE).read_text())["profile"] == "dutchman"
     assert signers.read_text() == f'* namespaces="git" {author[0]} {author[1]}\n', "installer rewrote allowed_signers"
 
