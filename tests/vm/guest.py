@@ -1,5 +1,7 @@
 """A disposable KVM guest. No libvirt state, shared host directories or SSH agent."""
 import json
+import os
+import signal
 from pathlib import Path
 import re
 import shlex
@@ -12,9 +14,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 STOP = threading.Event()
 TOOLS = {
-    "arch": "sudo pacman -Syu --noconfirm --needed git rsync python stow glib2 gsettings-desktop-schemas",
-    "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git rsync python3 stow libglib2.0-bin gsettings-desktop-schemas",
-    "fedora": "sudo dnf -y install git-core rsync python3 stow glib2 gsettings-desktop-schemas /usr/bin/script",
+    "arch": "sudo pacman -Syu --noconfirm --needed git tar python stow glib2 gsettings-desktop-schemas",
+    "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git tar python3 stow libglib2.0-bin gsettings-desktop-schemas",
+    "fedora": "sudo dnf -y install git-core tar python3 stow glib2 gsettings-desktop-schemas /usr/bin/script",
 }
 
 
@@ -23,7 +25,8 @@ def run(cmd, *, log, timeout=600, data=None, check=True, output=None):
     with log.open("ab") as stream:
         stream.write(("\n$ " + shlex.join(map(str, cmd)) + "\n").encode())
         stream.flush()
-        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=output or stream, stderr=stream) as child:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=output or stream, stderr=stream,
+                              start_new_session=True) as child:
             end = time.monotonic() + timeout
             try:
                 while not STOP.is_set():
@@ -39,7 +42,14 @@ def run(cmd, *, log, timeout=600, data=None, check=True, output=None):
                 raise InterruptedError("Cancelled")
             finally:
                 if child.poll() is None:
-                    child.kill()
+                    # A boot probe can have its own QEMU child. Stop the whole job.
+                    try:
+                        os.killpg(child.pid, signal.SIGTERM)
+                        child.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
 
 
 def seed(work, log):
@@ -138,7 +148,8 @@ class Guest:
         self.remote("sudo -n grep -qx dotfiles-test-lab /sys/class/dmi/id/product_serial")
 
     def reboot(self):
-        self.remote("cat /proc/sys/kernel/random/boot_id > ~/before-boot && sudo -n systemctl reboot", check=False)
+        self.remote("cat /proc/sys/kernel/random/boot_id > ~/before-boot")
+        self.remote("sudo -n systemctl reboot", check=False)
         self.wait(lambda: self.remote('test "$(cat ~/before-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"',
                                       check=False, timeout=12) == 0, 300, "a new boot ID")
         self.ready()
@@ -151,9 +162,7 @@ class Guest:
         self.remote(TOOLS[distro], timeout=1200)
         # Cloud-init already wrote networking and host keys. Never reprovision the snapshots.
         self.remote("sudo -n touch /etc/cloud/cloud-init.disabled")
-        self.remote("mkdir -p ~/dotfiles")
-        run(["rsync", "-a", "--from0", "--files-from=-", "-e", shlex.join(self.ssh),
-             str(ROOT) + "/", "tester@127.0.0.1:dotfiles/"], data=files, log=self.log)
+        self.remote("mkdir -p ~/dotfiles && tar -xzf - -C ~/dotfiles", data=files)
         self.remote("sudo -n systemctl poweroff", check=False)
         self.process.wait(timeout=90)
         if self.process.returncode:

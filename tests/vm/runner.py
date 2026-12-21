@@ -1,6 +1,8 @@
 """Select independent scenarios and manage one disposable baseline per distribution."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -39,7 +42,15 @@ def parallelism(count):
 def sources():
     names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                     cwd=guest.ROOT).split(b"\0")
-    return b"".join(n + b"\0" for n in names if n and os.path.lexists(guest.ROOT / os.fsdecode(n)))
+    # Freeze the working tree once. Later edits must not change slower guests.
+    content = io.BytesIO()
+    with tarfile.open(fileobj=content, mode="w:gz", compresslevel=3) as archive:
+        for entry in sorted(set(names) - {b""}):
+            name = os.fsdecode(entry)
+            path = guest.ROOT / name
+            if path.is_file() or path.is_symlink():
+                archive.add(path, arcname=name, recursive=False)
+    return content.getvalue()
 
 
 class Results:
@@ -60,7 +71,8 @@ class Results:
             tmp = self.path / "result.tmp"
             tmp.write_text(json.dumps(self.meta, indent=2) + "\n")
             tmp.replace(self.path / "result.json")
-            print(f"{distro:9} {stage:11} {status:5} {detail}", flush=True)
+            elapsed = f"{seconds:.1f}s" if seconds else ""
+            print(f"{distro:9} {stage:11} {status:5} {elapsed:7} {detail}", flush=True)
 
     def summary(self):
         print("\n" + " " * 13 + "".join(f"{d:10}" for d in self.rows["provision"]))
@@ -74,7 +86,9 @@ def probe(vm, scenario, phase):
     command = f"cd dotfiles && python3 -B -u tests/vm/probe.py {scenario} {phase}"
     code = vm.remote(command, check=False, timeout=1800)
     if code not in (0, 77):
-        raise RuntimeError(f"{scenario} {phase} failed. Inspect {vm.out / 'run.log'}")
+        lines = vm.log.read_text(errors="replace").strip().splitlines()
+        reason = lines[-1][:240] if lines else f"exit {code}"
+        raise RuntimeError(f"{scenario} {phase} failed ({reason}). Inspect {vm.out / 'run.log'}")
     return code
 
 
@@ -89,6 +103,8 @@ def exercise(vm, scenario):
                 vm.remote(f"sudo -n cat /tmp/{name}", output=stream, timeout=120)
         guest.run([guest.ROOT / "tests/boot-openrgb.sh", vm.work / "kernel", vm.work / "test.img"],
                   log=vm.log, timeout=150)
+        with vm.log.open("a") as log:
+            print("LAB: Both I2C drivers live before OpenRGB loaded the test profile.", file=log)
     if scenario == "desktop" and not code:
         with (vm.out / "desktop.png").open("wb") as stream:
             vm.remote("cat ~/desktop.png", output=stream)
@@ -154,7 +170,7 @@ def main(argv=None):
     args = arguments(argv)
     distros = [args.distro] if args.distro else DISTROS
     scenarios = [args.scenario] if args.scenario else SCENARIOS
-    required = ["git", "ssh", "ssh-keygen", "curl", "rsync", "cloud-localds", "qemu-system-x86_64", "qemu-img"]
+    required = ["git", "ssh", "ssh-keygen", "curl", "cloud-localds", "qemu-system-x86_64", "qemu-img"]
     if "boot" in scenarios:
         required.append("cpio")
     missing = [exe for exe in required if not shutil.which(exe)]
@@ -171,10 +187,15 @@ def main(argv=None):
     path = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
     results = Results(path, distros, scenarios)
     files = sources()
+    results.meta["archive_sha256"] = hashlib.sha256(files).hexdigest()
     print(f"Reports in {path}", flush=True)
     with ThreadPoolExecutor(max_workers=parallelism(len(distros))) as pool:
         jobs = [pool.submit(worker, d, scenarios, args.debug, results, files) for d in distros]
         for job in jobs:
             job.result()
+    for stage, row in results.rows.items():
+        for distro, cell in row.items():
+            if cell["status"] in ("WAIT", "RUN"):
+                results.update(distro, stage, "SKIP", detail="Cancelled")
     status = results.summary()
     return 130 if guest.STOP.is_set() else status
