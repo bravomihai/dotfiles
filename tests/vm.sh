@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VM layer (DESIGN.md §9): boot a cloud image with cloud-init, do a real install of the
-# server profile, then require its services to be active and --check to exit 0.
+# dutchman profile, then verify services, --check and --doctor after reboot.
 # Needs qemu-system-x86_64, qemu-img, cloud-localds (cloud-image-utils), ssh and /dev/kvm.
 # Usage: tests/vm.sh debian|arch   (downloads the image into $VM_CACHE, default ~/.cache/dotfiles-vm)
 set -euo pipefail
@@ -57,4 +57,26 @@ for _ in $(seq 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
 ssh_vm 'for unit in docker.service dotfiles-firewall.service; do systemctl is-active --quiet "$unit" ||
         { echo "inactive: $unit"; exit 1; }; done; systemctl --user is-active --quiet dotfiles-sync.timer'
 ssh_vm 'cd dotfiles && DOTFILES_HOST=vm ./install.sh --check'
+# Verify structured diagnostics after reboot. Older distro Neovim builds may lack vim.pack.
+ssh_vm 'cd dotfiles && DOTFILES_HOST=vm python3 -' <<'PY'
+import json
+import subprocess
+
+run = subprocess.run(["./install.sh", "--doctor", "--json"], capture_output=True, text=True, timeout=90)
+assert run.returncode in (0, 1), run.stderr
+report = json.loads(run.stdout)
+assert run.returncode == int(report["status"] == "fail")
+assert report["schema_version"] == 1
+assert report["scope"]["profile"] == "dutchman"
+checks = {c["id"]: c for c in report["checks"]}
+for key in ("configuration.links", "configuration.generated", "configuration.system",
+            "services.system.docker.service", "services.system.dotfiles-firewall.service",
+            "services.user.dotfiles-sync.timer", "services.groups"):
+    assert checks[key]["status"] == "ok", checks[key]
+for key, check in checks.items():
+    if check["status"] == "fail":
+        print(check)
+        assert key == "development.nvim"
+print("VM diagnostics", report["counts"])
+PY
 echo "VM $distro: install converged"
