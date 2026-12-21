@@ -44,6 +44,12 @@ def replay_options(saved):
     return choose
 
 
+def owner(folder):
+    """The module a stow folder belongs to: modules/<key>[/variants/<v>] or profiles/<profile>/<key>."""
+    parts = folder.relative_to(ROOT).parts
+    return parts[1] if parts[0] == "modules" else parts[2]
+
+
 def remember(home, roots, plan, previous, profile, preferences=None):
     path = state_dir(home) / "selection.json"
     if path.is_symlink():
@@ -233,7 +239,7 @@ def health_command(args, items, profiles, parser):
                            "Unavailable here " + ", ".join(unavailable), "Review module requirements.")
         if not roots:
             raise ValueError("No compatible modules")
-        plan = resolve(items, roots, variant, choose)
+        plan = resolve(items, roots, variant, choose, profile=profile or previous.get("profile"))
         if host:
             plan.generated.update(host.render_vars())
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
@@ -491,7 +497,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         raise SystemExit("No modules selected.")
     if replay:
         chooser = replay_options(previous["options"])
-    plan = resolve(items, roots, variant, chooser, file_scope=scope)
+    # Editing modules outside a profile keeps the saved profile, and with it the machine's own files.
+    plan = resolve(items, roots, variant, chooser, file_scope=scope, profile=profile or saved.get("profile"))
     if scope and scope.difference(plan.modules):
         parser.error("Requested module is no longer active in this checkout.")
     if host and not scope:
@@ -555,8 +562,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             if shared:
                 raise ValueError(f"Still required by the last selection: {sorted(shared)}")
         # Dependencies shared by other applications stay installed.
-        plan.links = {r: pair for r, pair in plan.links.items()
-                      if pair[1].relative_to(ROOT / "modules").parts[0] in roots}
+        plan.links = {r: pair for r, pair in plan.links.items() if owner(pair[1]) in roots}
         links = [r for r,(s,_) in plan.links.items() if link_matches(guard(home,r),s)]
         print("Detach only:", *links, sep="\n  ")
         if links and not args.dry_run and input("Detach these links? [y/N] ").lower() == "y":

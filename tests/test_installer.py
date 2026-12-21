@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -315,6 +316,19 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
         self.assertFalse((self.home/".config/openrgb").exists())
 
+    def test_saved_profile_keeps_its_files(self):
+        hardware = self.home / ".config/hypr/hardware.lua"
+        own = ROOT / "profiles/blackpearl/hyprland/home/.config/hypr/hardware.lua"
+        self.cli("--profile", "blackpearl", "--configs-only", answers="\n\n\n\ny\n")
+        self.assertTrue(hardware.samefile(own))
+        hardware.unlink()
+        self.cli("--sync")
+        self.assertTrue(hardware.samefile(own))
+        # Editing one module outside the profile keeps the machine's files.
+        self.assertIn("Already up to date", self.cli("hyprland", "--configs-only", "--diff", "--dry-run"))
+        self.cli("--remove", "hyprland", answers="y\n")
+        self.assertFalse(hardware.exists() or hardware.is_symlink())
+
 
 class VariantAndArchTests(unittest.TestCase):
     def test_variants_live_in_one_place(self):
@@ -556,4 +570,53 @@ class AppearanceSplitTests(unittest.TestCase):
         self.assertEqual(items["yay"]["backends"], ["pacman"])
         plan = resolve(items, ["yay"], "desktop")
         self.assertEqual(plan.extra, {("pacman", "aur"): {"yay-bin"}})
+
+
+
+class ProfileFileTests(unittest.TestCase):
+    HARDWARE = Path(".config/hypr/hardware.lua")
+
+    def test_variants_carry_no_machine_outputs(self):
+        for path in (ROOT / "modules").glob("*/variants/*/home/**/*.lua"):
+            self.assertNotIn("desc:", path.read_text(), path)
+
+    def test_profile_file_replaces_the_variant_file(self):
+        own = resolve(catalog(), ["hyprland"], "desktop", profile="blackpearl").links[self.HARDWARE]
+        self.assertEqual(own, (ROOT / "profiles/blackpearl/hyprland/home" / self.HARDWARE,
+                               ROOT / "profiles/blackpearl/hyprland"))
+        shared = resolve(catalog(), ["hyprland"], "desktop", profile="generic").links[self.HARDWARE]
+        self.assertEqual(shared[1], ROOT / "modules/hyprland/variants/desktop")
+        self.assertNotIn("desc:", shared[0].read_text())
+        # A profile's files never reach modules it isn't applied to.
+        self.assertNotIn(self.HARDWARE, resolve(catalog(), ["kitty"], "desktop", profile="blackpearl").links)
+
+    def test_every_profile_file_replaces_a_module_file(self):
+        profiles = {p.stem: p for p in (ROOT / "profiles").glob("*.toml")}
+        for folder in (ROOT / "profiles").glob("*/*"):
+            profile, module = folder.parent.name, folder.name
+            with self.subTest(folder=folder):
+                self.assertIn(profile, profiles)
+                self.assertIn(module, tomllib.loads(profiles[profile].read_text())["modules"])
+                self.assertEqual({p.name for p in folder.iterdir()}, {"home"})
+                base = ROOT / "modules" / module
+                for path in (folder / "home").rglob("*"):
+                    if path.is_file():
+                        rel = path.relative_to(folder / "home")
+                        self.assertTrue(any((d / "home" / rel).is_file() for d in [base, *base.glob("variants/*")]), rel)
+
+    def test_a_stray_profile_file_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "modules/m/home/.config/m").mkdir(parents=True)
+            (root / "modules/m/module.toml").write_text('name = "M"\n')
+            (root / "modules/m/home/.config/m/a").write_text("shared")
+            (root / "profiles/p/m/home/.config/m").mkdir(parents=True)
+            (root / "profiles/p/m/home/.config/m/a").write_text("mine")
+            plan = resolve(catalog(root), ["m"], "generic", root=root, profile="p")
+            self.assertEqual(plan.links[Path(".config/m/a")][0].read_text(), "mine")
+            (root / "profiles/p/m/home/.config/m/b").write_text("typo")
+            with self.assertRaisesRegex(ValueError, "replaces nothing"):
+                resolve(catalog(root), ["m"], "generic", root=root, profile="p")
+            # Names that aren't profile names never reach the filesystem.
+            self.assertEqual(resolve(catalog(root), ["m"], "generic", root=root, profile="../p").links[Path(".config/m/a")][0].read_text(), "shared")
 

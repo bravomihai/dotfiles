@@ -59,6 +59,15 @@ variant = "generic"
 modules = ["bash", "git", "nvim", "hyprland", "waybar"]
 ```
 
+A profile can also carry one machine's files. A file in `profiles/<profile>/<module>/home/` replaces the same file of that module (and its variant) whenever the module is selected under that profile. This is how a monitor layout stays out of the shared variants:
+
+```text
+profiles/my-workstation.toml
+profiles/my-workstation/hyprland/home/.config/hypr/hardware.lua   # hl.monitor({...}) per display
+```
+
+A profile file must replace a file the module already has, so a typo fails instead of adding a stray config. `--health` compares the connected displays with the `desc:` outputs of the `hardware.lua` in use.
+
 The `roots` list contains the modules you picked directly. The installer resolves dependencies again on each machine. Feature toggles, extra packages and local settings such as OpenRGB colors stay on the original machine. Review those separately on the new machine.
 
 ### 3. Transfer the profile
@@ -116,7 +125,7 @@ The installer uses the Neovim Obsidian Red palette with a 256-color fallback. Se
 | `./install.sh --health` | Diagnose the last installation and suggest fixes |
 | `./install.sh --remove kitty --dry-run` | Preview which Kitty links would be detached |
 
-Add `--dry-run` to preview a selection. A profile preview uses defaults unless you pass `-i`. Individual modules use their full defaults, the last selected variant or `generic` on first use. Adding `--variant desktop` explicitly selects the AOC monitor layout. A named profile sets its own variant.
+Add `--dry-run` to preview a selection. A profile preview uses defaults unless you pass `-i`. Individual modules use their full defaults, the last selected variant or `generic` on first use, and keep the saved profile's own files. A named profile sets its own variant.
 
 ## What a run looks like
 
@@ -316,7 +325,7 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. A profile replaces a module's file from `profiles/<profile>/<module>/home/`. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 

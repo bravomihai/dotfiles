@@ -12,10 +12,17 @@ from common import cmd, DISTRO, HOME, install, note, profile_home, skip
 def variants(home, env):
     layout = json.loads((home / ".config/waybar/layout.jsonc").read_text())
     right = layout["modules-right"]
-    variant = json.loads((home / ".local/state/dotfiles/selection.json").read_text())["variant"]
+    saved = json.loads((home / ".local/state/dotfiles/selection.json").read_text())
+    variant, profile = saved["variant"], saved["profile"]
     assert ("custom/gpu" in right) == (variant == "desktop")
     assert ("battery" in right) == (variant == "laptop")
-    assert (home / ".config/hypr/hardware.lua").is_symlink()
+    # A profile's own hardware file wins over its variant's shared one.
+    rel = Path(".config/hypr/hardware.lua")
+    own = Path("profiles", profile, "hyprland/home", rel)
+    expected = own if own.is_file() else Path("modules/hyprland/variants", variant, "home", rel)
+    hardware = home / rel
+    assert hardware.is_symlink() and hardware.resolve() == expected.resolve(), (hardware.resolve(), expected)
+    assert ("desc:" in hardware.read_text()) == own.is_file()
 
 
 def wait_for(predicate, label, timeout=45):
@@ -78,7 +85,7 @@ fi
 def run():
     for name in ("silentmary", "blackpearl"):
         profile_home(name, variants)
-    note("Desktop and laptop variants verified.")
+    note("Desktop and laptop variants and profile hardware files verified.")
     # Match the installer, including its exclusion of backports-only packages.
     sys.path.insert(0, "installer")
     import bootstrap

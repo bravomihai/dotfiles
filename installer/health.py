@@ -229,7 +229,7 @@ def desktop(report, plan):
         missing = set(expected) - {m.get("description") for m in active}
         report.test("desktop.monitors", bool(active) and not missing, f"{len(active)} active.",
                     f"{len(active)} active, {len(missing)} configured displays missing.",
-                    "Compare hyprctl monitors with the selected variant.", "warn")
+                    "Compare hyprctl monitors with the profile or variant hardware.lua.", "warn")
         units = ["xdg-desktop-portal", "xdg-desktop-portal-hyprland"]
         if "media" in hypr:
             units += ["pipewire", "pipewire-pulse", "wireplumber"]

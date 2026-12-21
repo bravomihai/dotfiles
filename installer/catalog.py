@@ -205,7 +205,10 @@ def files(directory):
             yield src.relative_to(directory), src
 
 
-def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None, machine=None):
+def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None, machine=None,
+            profile=None):
+    """profile names profiles/<profile>/<module>/home files that replace that module's own targets:
+    one machine's hardware settings without a variant of its own."""
     plan = Plan(variant)
     machine = machine or MACHINE
     visiting = []
@@ -272,21 +275,24 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             for dep in override.get("dependencies", []):
                 require(key, dep)
         if not graph_only and (file_scope is None or key in file_scope):
-            collect_files(item, base, extra, active)
+            own = root / "profiles" / profile / key if profile and re.fullmatch(NAME, profile) else None
+            collect_files(item, base, extra, own, active)
         plan.modules[key] = active
         visiting.pop()
 
-    def collect_files(item, base, extra, active):
+    def collect_files(item, base, extra, own, active):
         for schema, entries in item.get("gsettings", {}).items():
             for key, value in entries.items():
                 if (schema, key) in plan.gsettings:
                     raise ValueError(f"Conflicting setting: {schema}.{key}")
                 plan.gsettings[schema, key] = value
+        mine = set()
         for folder in (base, extra):
             for rel, src in files(folder / "home"):
                 if rel in plan.links or rel in plan.generated:
                     raise ValueError(f"Conflicting home target: {rel}")
                 plan.links[rel] = (src, folder)
+                mine.add(rel)
             for rel, src in files(folder / "system"):
                 if rel.parts[0] != "etc" or rel in plan.system:
                     raise ValueError(f"Invalid system target: {rel}")
@@ -295,6 +301,11 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 if rel.parts[0] != "etc" or rel in plan.system or rel in plan.seed:
                     raise ValueError(f"Invalid seed target: {rel}")
                 plan.seed[rel] = src
+        if own:
+            for rel, src in files(own / "home"):
+                if rel not in mine:
+                    raise ValueError(f"{own}: {rel} replaces nothing in this module")
+                plan.links[rel] = (src, own)
         # A sync replays saved choices without filtering by package availability.
         # Emit the same disabled values at install time, even for hidden options.
         options = options_for(item, variant, machine, check_packages=False)
