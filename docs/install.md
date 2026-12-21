@@ -60,7 +60,7 @@ Every question comes first: the sudo password (once, before the menu), then the 
 Packages (apt): 26 new, 2 not packaged here
  ✓ Packages          26/26
  ✓ User files            9/9
- ⠹ System services   docker, fail2ban
+ ⠹ System services   docker
 ```
 
 The package count covers the plan's packages, not their dependencies, so it may pause and then jump. When the plan lists `Groups`, log out and back in afterwards.
@@ -114,6 +114,10 @@ Each check has `id`, `status` (`ok`, `warn`, `skip`, `fail`), `message` and an o
 | `./install.sh --adopt .config/foot` | Copy it into a new `modules/foot` and link it back; never commits, refuses secret-looking files |
 
 Every run that changes home files keeps a backup in `$XDG_STATE_HOME/dotfiles/backups/install-<time>-*/` with a `manifest.json`. Restore removes what that run created and puts back what it replaced; files edited since are kept and reported, and the saved selection stays. Replaced `/etc` files are copied to `/var/backups-dotfiles.*`. Package installs and system changes are not transactional.
+
+## Neovim version
+
+The full Neovim config (desktop, laptop and generic variants) loads its plugins with `vim.pack`, which needs Neovim 0.12 or newer. The installer only installs your distro's package and doesn't manage versions, so on a distro that ships an older Neovim (Debian 13 has 0.10), install a newer one yourself; `./install.sh --health nvim` tells you whether yours is new enough. The server variant's config is minimal (editor settings only, no plugins or theme) and works on older versions.
 
 ## Hardware notes
 
