@@ -1,0 +1,3 @@
+# Servers change rarely: check once a day.
+[settings]
+schedule = "daily"

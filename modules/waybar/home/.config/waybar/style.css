@@ -1,4 +1,8 @@
-@import "hardware.css";
+/* Widgets only some machines show (GPU, brightness, battery). */
+#custom-gpu { background-image: url("gpu.svg"); }
+#backlight, #battery { padding: 0 8px; }
+#battery.warning { color: #ffce75; }
+#battery.critical { color: #ff7777; }
 @define-color glass-text #efeff3;
 @define-color glass-muted #bdbdc6;
 @define-color glass-alert #ffc0c4;

@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import tempfile
 import shutil
 import subprocess
@@ -236,12 +235,12 @@ def desktop(report, plan):
                     "Hyprland reported errors or did not respond.", "Run hyprctl configerrors.")
         monitors = json.loads(query("hyprctl", "-j", "monitors") or "[]")
         active = [m for m in monitors if not m.get("disabled")]
-        hardware = next((src for rel, (src, _) in plan.links.items() if rel.name == "hardware.lua"), None)
-        expected = re.findall(r'output\s*=\s*"desc:([^"]+)"', hardware.read_text()) if hardware else []
+        outputs = [m.get("output", "") for m in plan.values.get("hyprland", {}).get("monitors", [])]
+        expected = [o.removeprefix("desc:") for o in outputs if o.startswith("desc:")]
         missing = set(expected) - {m.get("description") for m in active}
         report.test("desktop.monitors", bool(active) and not missing, f"{len(active)} active.",
                     f"{len(active)} active, {len(missing)} configured displays missing.",
-                    "Compare hyprctl monitors with the profile or variant hardware.lua.", "warn")
+                    "Compare hyprctl monitors with the monitors setting of your profile.", "warn")
         units = ["xdg-desktop-portal", "xdg-desktop-portal-hyprland"]
         if "media" in hypr:
             units += ["pipewire", "pipewire-pulse", "wireplumber"]

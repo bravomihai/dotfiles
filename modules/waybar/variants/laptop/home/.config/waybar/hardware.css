@@ -1,3 +1,0 @@
-#backlight, #battery { padding: 0 8px; }
-#battery.warning { color: #ffce75; }
-#battery.critical { color: #ff7777; }

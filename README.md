@@ -59,14 +59,16 @@ variant = "generic"
 modules = ["bash", "git", "nvim", "hyprland", "waybar"]
 ```
 
-A profile can also carry one machine's files. A file in `profiles/<profile>/<module>/home/` replaces the same file of that module (and its variant) whenever the module is selected under that profile. This is how a monitor layout stays out of the shared variants:
+A profile can also set values for a module's settings, such as one machine's monitors. Values stack: the module's default, then its variant, then the profile. The last one wins:
 
-```text
-profiles/my-workstation.toml
-profiles/my-workstation/hyprland/home/.config/hypr/hardware.lua   # hl.monitor({...}) per display
+```toml
+[settings.hyprland]
+monitors = [
+    { output = "desc:Vendor Model Serial", mode = "2560x1440@144", position = "0x0", scale = 1 },
+]
 ```
 
-A profile file must replace a file the module already has, so a typo fails instead of adding a stray config. `--health` compares the connected displays with the `desc:` outputs of the `hardware.lua` in use.
+Only settings a module declares are accepted, with the same type as their default, so a typo fails instead of being ignored. `--health` compares the connected displays with the `desc:` outputs in `monitors`.
 
 The `roots` list contains the modules you picked directly. The installer resolves dependencies again on each machine. Feature toggles, extra packages and local settings such as OpenRGB colors stay on the original machine. Review those separately on the new machine.
 
@@ -241,7 +243,7 @@ Without `--profile`, the installer looks for `hosts/<name>.toml`. The name comes
 mkdir -p ~/.config/dotfiles && echo desktop > ~/.config/dotfiles/host
 ```
 
-A host file sets `profile`, adds `extra` modules, removes `skip` modules, and its `[vars]` table is written to `~/.config/dotfiles/vars.json`. To use your own profile automatically, create `hosts/<name>.toml` with `profile = "my-workstation"` and put `<name>` in the local host file.
+A host file sets `profile`, adds `extra` modules and removes `skip` modules. To use your own profile automatically, create `hosts/<name>.toml` with `profile = "my-workstation"` and put `<name>` in the local host file.
 
 Without a host file the menu remembers the previous selection. On first use it suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older saved selections and `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
 
@@ -317,7 +319,9 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. A profile replaces a module's file from `profiles/<profile>/<module>/home/`. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `values` (the generated Lua table under .config that holds the module's options and include settings), `[settings.<name>]`, `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies.
+
+A setting has a `default` and a `delivery`. With `include`, the config file stays a symlink and reads the value from the generated values file (`require("dotfiles_options").monitors` in Lua). With `merge`, for formats that can't include another file (INI-style files such as systemd units or GTK's `settings.ini`), the installer writes a real copy of the module's `file` with `key` (`Section.Key`) set, and `--diff`/`--health` compare against that copy. There is no templating. A variant only sets values and packages: `variants/laptop/variant.toml` holds `packages`, `dependencies` and a `[settings]` table, never files. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 

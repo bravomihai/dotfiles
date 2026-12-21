@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shutil
 import subprocess
 import tempfile
@@ -129,7 +130,11 @@ def deploy_home(plan, home):
                     stream.write(plan.generated[rel])
         folders = sorted({plan.links[r][1] for r in todo if r in plan.links})
         for folder in folders:
-            run("stow", "--no-folding", "--dir", folder, "--target", home, "home", cwd=folder)
+            # A file a "merge" setting turned into a generated copy is written above, never linked.
+            skip = [f"--ignore=^{re.escape(str(path.relative_to(folder / 'home')))}$"
+                    for path in sorted((folder / "home").rglob("*"))
+                    if path.is_file() and plan.links.get(path.relative_to(folder / "home"), (None,))[0] != path]
+            run("stow", "--no-folding", "--dir", folder, "--target", home, *skip, "home", cwd=folder)
         if changes(plan, home):
             raise ValueError("Stow left unresolved targets")
         write_manifest(backup, plan, todo, saved)

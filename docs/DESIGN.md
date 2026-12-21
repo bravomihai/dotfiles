@@ -186,9 +186,6 @@ flowchart LR
 profile = "blackpearl"
 extra = ["docker"]
 skip = ["yay"]
-
-[vars]
-monitors = ["DP-1@2560x1440@165"]
 ```
 
 Auto-detect:
@@ -206,11 +203,10 @@ Auto-detect:
 | Pi | `dutchman` (`hosts/pi.toml`) |
 
 **Decisions.**
-- `hosts/` is versioned; `[vars]` replaces things that are currently variant files, like `modules/hyprland/variants/*/home/.config/hypr/hardware.lua`, where they only differ by values.
+- `hosts/` is versioned and only picks a profile on a machine's first run; `config.toml` keeps it after that. Per-machine values live in the profile's `[settings.<module>]` (see the Settings and values decision), not in host files.
 - Auto-detect never applies silently on a first run: it preselects in the menu, and noninteractive runs print which rule matched.
 
 **Open questions.**
-- How do `[vars]` reach config files: generated files like `dotfiles_options.lua` (already done for `settings`), or real templating?
 - Does `aarch64 → server` hold, or would a Pi ever run a desktop?
 
 ## 7. `--diff`
@@ -349,7 +345,6 @@ The Pi is blocked on steps 2 and 3.
 - Variants as data or a constant?
 - Package maps keyed by distro `ID` or by backend?
 - Docker vs Podman on the Pi; nftables vs ufw; how to avoid SSH lockout on firewall apply.
-- `[vars]`: generated option files or real templates?
 - arm64 CI runners vs emulation; nightly VM or manual only.
 - Initramfs tool detection by installed binary or by distro.
 
@@ -362,7 +357,6 @@ The Pi is blocked on steps 2 and 3.
 | Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
 | Backend-only modules | new `backends = [...]` key (paccache, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
 | Host files vs real hostnames | `$DOTFILES_HOST` → `~/.config/dotfiles/host` → hostname | real machine names never enter the repo |
-| `[vars]` | rendered to `~/.config/dotfiles/vars.json`; nothing reads it yet | smallest useful step; templating still open |
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
@@ -383,5 +377,5 @@ The Pi is blocked on steps 2 and 3.
 | Early RGB profile formats | hooks and the boot health check accept `profiles/early-rgb.json` (OpenRGB ≥ 1.0) or `early-rgb.orp` (1.0 release candidates, 0.9); the VM boot test saves its profile with the packaged OpenRGB against its fake debug motherboard (`DebugDevices` in OpenRGB.json) | Fedora 45 ships 1.0rc2, which only reads `.orp` from the config root and reports success only when a profile entry matched a detected device; an empty profile can't prove a load |
 | Appearance split | Hyprland options only start or bind things (`bar` installs and starts Waybar, `notifications` installs Mako); looks are standalone Appearance modules (`gtk`, `qt`, `hypr-look`, `hypr-animations`, `waybar`, `mako`), and `hyprland.lua` loads `appearance`/`animations`/`qt` only if present; selection.json v4 adds those modules to the roots of older selections that had them | each look can be dropped on its own; options can't carry files, so the GTK/Qt dark themes stay two modules; Hyprlock stays a dependency of idle-and-lock because hyprlock without a config has no password field |
 | AUR helper | `yay` module (pacman only) is just `[extra.pacman] aur = ["yay-bin"]`, reusing the existing build flow; `bootstrap.packages` drops `yay-bin` when any `yay` is on PATH | no second code path; never replaces a source-built yay |
-| Machine-specific files | `profiles/<profile>/<module>/home/` replaces that module's own targets (base or variant) when the module is selected under the profile; it must replace an existing file; `--sync`, `--diff` and module edits use the saved profile; the desktop variant's `hardware.lua` is the generic preferred/auto layout | a monitor layout belongs to one machine, not to every desktop; one more stow folder per module reuses linking, diff, health and `--remove` unchanged; `hosts/` `[vars]` would have needed a templating layer for Lua |
+| Settings and values | `module.toml` declares `[settings.<name>]` with a `default` and a delivery; values stack module default → `variants/<v>/variant.toml` `[settings]` → profile `[settings.<module>]`, last wins, type-checked against the default; `include` adds the value to the module's generated `values` file (the Lua table that already held menu options), `merge` writes a real copy of an INI-style module file with `Section.Key` replaced and keeps stow from linking it; variants carry no files; host `[vars]` removed | one place for per-machine values instead of file copies per variant or profile; no templating engine; menu options stay separate because they also pull packages and modules |
 | Unavailable modules | `core` packages per module, all packages per option; checked against the installed set and the package index before the menu | modules a distro can't really run (Hyprland on Debian) were offered and then half-installed |

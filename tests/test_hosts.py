@@ -32,15 +32,15 @@ class HostTests(unittest.TestCase):
         self.assertEqual(hosts.name({**env, "DOTFILES_HOST": "pi"}), "pi")
 
     def test_load_and_roots(self):
-        self.write("hosts/box.toml", 'profile = "desktop"\nextra = ["docker"]\nskip = ["cuda"]\n[vars]\nmonitors = ["DP-1"]\n')
+        self.write("hosts/box.toml", 'profile = "desktop"\nextra = ["docker"]\nskip = ["cuda"]\n')
         host = hosts.load("box", PROFILES, self.tmp)
         self.assertEqual(host.roots(["bash", "cuda"]), ["bash", "docker"])
-        self.assertIn('"DP-1"', host.render_vars()[Path(".config/dotfiles/vars.json")])
         self.assertIsNone(hosts.load("missing", PROFILES, self.tmp))
         self.assertIsNone(hosts.load("../etc", PROFILES, self.tmp))
 
     def test_load_rejects_bad_files(self):
-        for text in ('profile = "nope"\n', 'profile = "desktop"\nskip = "x"\n', 'profile = "desktop"\nbogus = 1\n'):
+        for text in ('profile = "nope"\n', 'profile = "desktop"\nskip = "x"\n', 'profile = "desktop"\nbogus = 1\n',
+                     'profile = "desktop"\n[vars]\nmonitors = ["DP-1"]\n'):
             with self.subTest(text):
                 self.write("hosts/bad.toml", text)
                 with self.assertRaises(ValueError):
@@ -52,7 +52,7 @@ class HostTests(unittest.TestCase):
             self.assertIsNotNone(hosts.load(path.stem, profiles))
 
     def test_named_profiles_and_legacy_aliases(self):
-        profiles = {p.stem: hosts.read(p, {"variant", "modules"}) for p in (ROOT / "profiles").glob("*.toml")}
+        profiles = {p.stem: hosts.read(p, {"variant", "modules", "settings"}) for p in (ROOT / "profiles").glob("*.toml")}
         for variant, name, alias in [("desktop", "blackpearl", "desktop"), ("laptop", "silentmary", "laptop"),
                                      ("server", "dutchman", "pi")]:
             self.assertEqual(hosts.suggest(profiles, variant), name)

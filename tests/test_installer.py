@@ -349,19 +349,27 @@ class InstallerTests(unittest.TestCase):
         config.write_text("profile = 3\n")
         self.assertIn("invalid profile", self.cli("--configs-only", "--dry-run", status=1))
 
-    def test_saved_profile_keeps_its_files(self):
-        hardware = self.home / ".config/hypr/hardware.lua"
-        own = ROOT / "profiles/blackpearl/hyprland/home/.config/hypr/hardware.lua"
+    def test_saved_profile_keeps_its_values(self):
+        options = self.home / ".config/hypr/dotfiles_options.lua"
         self.cli("--profile", "blackpearl", "--configs-only", answers="\n\n\n\ny\n")
-        self.assertTrue(hardware.samefile(own))
-        hardware.unlink()
+        self.assertIn('"desc:AOC Q27G4 2S6RAHA036048"', options.read_text())
+        options.unlink()
         self.cli("--sync")
-        self.assertTrue(hardware.samefile(own))
-        # Editing one module outside the profile keeps the machine's files.
+        self.assertIn('"desc:AOC Q27G4 2S6RAHA036048"', options.read_text())
+        # Editing one module outside the profile keeps the machine's values.
         self.assertIn("Already up to date", self.cli("hyprland", "--configs-only", "--diff", "--dry-run"))
-        self.cli("--remove", "hyprland", answers="y\n")
-        self.assertFalse(hardware.exists() or hardware.is_symlink())
 
+    def test_merged_setting_is_a_generated_file(self):
+        timer = self.home / ".config/systemd/user/dotfiles-sync.timer"
+        service = self.home / ".config/systemd/user/dotfiles-sync.service"
+        self.cli("autosync", "--configs-only", "--variant", "server")
+        self.assertFalse(timer.is_symlink())
+        self.assertIn("OnCalendar=daily", timer.read_text())
+        self.assertTrue(service.is_symlink())
+        timer.write_text(timer.read_text().replace("daily", "weekly"))
+        self.assertIn("OnCalendar=weekly", self.cli("--diff", "--dry-run", "--configs-only", status=1))
+        self.cli("--remove", "autosync", answers="y\n")
+        self.assertFalse(service.exists())
 
 class VariantAndArchTests(unittest.TestCase):
     def test_variants_live_in_one_place(self):
@@ -600,50 +608,76 @@ class AppearanceSplitTests(unittest.TestCase):
 
 
 
-class ProfileFileTests(unittest.TestCase):
-    HARDWARE = Path(".config/hypr/hardware.lua")
+class SettingTests(unittest.TestCase):
+    def values(self, *args, **kwargs):
+        return resolve(catalog(), *args, **kwargs).values
 
-    def test_variants_carry_no_machine_outputs(self):
-        for path in (ROOT / "modules").glob("*/variants/*/home/**/*.lua"):
-            self.assertNotIn("desc:", path.read_text(), path)
+    def test_variants_carry_no_files(self):
+        self.assertEqual(sorted(map(str, (ROOT / "modules").glob("*/variants/*/*"))),
+                         sorted(map(str, (ROOT / "modules").glob("*/variants/*/variant.toml"))))
 
-    def test_profile_file_replaces_the_variant_file(self):
-        own = resolve(catalog(), ["hyprland"], "desktop", profile="blackpearl").links[self.HARDWARE]
-        self.assertEqual(own, (ROOT / "profiles/blackpearl/hyprland/home" / self.HARDWARE,
-                               ROOT / "profiles/blackpearl/hyprland"))
-        shared = resolve(catalog(), ["hyprland"], "desktop", profile="generic").links[self.HARDWARE]
-        self.assertEqual(shared[1], ROOT / "modules/hyprland/variants/desktop")
-        self.assertNotIn("desc:", shared[0].read_text())
-        # A profile's files never reach modules it isn't applied to.
-        self.assertNotIn(self.HARDWARE, resolve(catalog(), ["kitty"], "desktop", profile="blackpearl").links)
+    def test_stack_module_variant_profile(self):
+        generic = {"output": "", "mode": "preferred", "position": "auto", "scale": 1}
+        self.assertEqual(self.values(["hyprland"], "desktop")["hyprland"],
+                         {"monitors": [generic], "brightness_keys": False})
+        self.assertTrue(self.values(["hyprland"], "laptop")["hyprland"]["brightness_keys"])
+        mine = self.values(["hyprland"], "desktop", profile="blackpearl")["hyprland"]["monitors"]
+        self.assertEqual([m["output"] for m in mine], ["desc:AOC Q27G4 2S6RAHA036048", "desc:AOC 27G42E 2O5RAHA001971"])
+        self.assertEqual(self.values(["hyprland"], "laptop", profile="silentmary")["hyprland"]["monitors"], [generic])
+        self.assertEqual(self.values(["autosync"], "server")["autosync"], {"schedule": "daily"})
 
-    def test_every_profile_file_replaces_a_module_file(self):
-        profiles = {p.stem: p for p in (ROOT / "profiles").glob("*.toml")}
-        for folder in (ROOT / "profiles").glob("*/*"):
-            profile, module = folder.parent.name, folder.name
-            with self.subTest(folder=folder):
-                self.assertIn(profile, profiles)
-                self.assertIn(module, tomllib.loads(profiles[profile].read_text())["modules"])
-                self.assertEqual({p.name for p in folder.iterdir()}, {"home"})
-                base = ROOT / "modules" / module
-                for path in (folder / "home").rglob("*"):
-                    if path.is_file():
-                        rel = path.relative_to(folder / "home")
-                        self.assertTrue(any((d / "home" / rel).is_file() for d in [base, *base.glob("variants/*")]), rel)
+    def test_include_values_reach_the_lua_table(self):
+        plan = resolve(catalog(), ["hyprland"], "desktop", profile="blackpearl")
+        text = plan.generated[Path(".config/hypr/dotfiles_options.lua")]
+        self.assertIn('["monitors"] = { { ["output"] = "desc:AOC Q27G4 2S6RAHA036048", ["mode"] = "2560x1440@180"', text)
+        self.assertIn('["brightness_keys"] = false,', text)
+        for exe in ("luac", "luac5.4", "luajit"):
+            if shutil.which(exe):
+                with tempfile.NamedTemporaryFile("w", suffix=".lua") as f:
+                    f.write(text)
+                    f.flush()
+                    subprocess.run([exe, "-p" if exe.startswith("luac") else "-bl", f.name], check=True,
+                                   capture_output=True)
+                break
 
-    def test_a_stray_profile_file_fails(self):
+    def test_merge_replaces_one_key(self):
+        from catalog import merge
+        base = "[Unit]\nA=1\n\n[Timer]\nOnBootSec=2min\nOnCalendar=hourly\n\n[Install]\nWantedBy=t\n"
+        self.assertEqual(merge(base, "Timer.OnCalendar", "daily"), base.replace("hourly", "daily"))
+        self.assertEqual(merge("[S]\nkey = old\n", "S.key", True), "[S]\nkey = true\n")
+        self.assertEqual(merge("[S]\na=1\n\n[T]\n", "S.b", 2), "[S]\na=1\nb=2\n\n[T]\n")
+        self.assertEqual(merge("[S]\na=1\n", "T.b", "x"), "[S]\na=1\n\n[T]\nb=x\n")
+
+    def test_values_are_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "modules/m/home/.config/m").mkdir(parents=True)
-            (root / "modules/m/module.toml").write_text('name = "M"\n')
-            (root / "modules/m/home/.config/m/a").write_text("shared")
-            (root / "profiles/p/m/home/.config/m").mkdir(parents=True)
-            (root / "profiles/p/m/home/.config/m/a").write_text("mine")
+            (root / "modules/m/home/.config/m/app.ini").write_text("[Main]\ncolor=red\n")
+            (root / "profiles").mkdir()
+            (root / "modules/m/module.toml").write_text(
+                'name = "M"\nvalues = ".config/m/values.lua"\n'
+                '[settings.size]\ndefault = 1\ndelivery = "include"\n'
+                '[settings.color]\ndefault = "red"\ndelivery = "merge"\nfile = ".config/m/app.ini"\nkey = "Main.color"\n')
+            for body, error in (('[settings.m]\nsize = "big"\n', "invalid m setting size"),
+                                ('[settings.m]\nshape = 1\n', "invalid m setting shape"),
+                                ('[settings.other]\nsize = 1\n', "unknown module other")):
+                (root / "profiles/p.toml").write_text('variant = "generic"\nmodules = ["m"]\n' + body)
+                with self.subTest(body=body), self.assertRaisesRegex(ValueError, error):
+                    resolve(catalog(root), ["m"], "generic", root=root, profile="p")
+            (root / "profiles/p.toml").write_text('variant = "generic"\nmodules = ["m"]\n[settings.m]\nsize = 2.5\ncolor = "blue"\n')
             plan = resolve(catalog(root), ["m"], "generic", root=root, profile="p")
-            self.assertEqual(plan.links[Path(".config/m/a")][0].read_text(), "mine")
-            (root / "profiles/p/m/home/.config/m/b").write_text("typo")
-            with self.assertRaisesRegex(ValueError, "replaces nothing"):
-                resolve(catalog(root), ["m"], "generic", root=root, profile="p")
-            # Names that aren't profile names never reach the filesystem.
-            self.assertEqual(resolve(catalog(root), ["m"], "generic", root=root, profile="../p").links[Path(".config/m/a")][0].read_text(), "shared")
+            self.assertEqual(plan.generated[Path(".config/m/app.ini")], "[Main]\ncolor=blue\n")
+            self.assertNotIn(Path(".config/m/app.ini"), plan.links)
+            self.assertIn('["size"] = 2.5,', plan.generated[Path(".config/m/values.lua")])
+            # A name that isn't a profile never reaches the filesystem.
+            self.assertEqual(resolve(catalog(root), ["m"], "generic", root=root, profile="../p").values["m"]["size"], 1)
+            (root / "modules/m/module.toml").write_text('name = "M"\n[settings.size]\ndefault = 1\ndelivery = "include"\n')
+            with self.assertRaisesRegex(ValueError, "needs a values file"):
+                catalog(root)
 
+    def test_every_profile_resolves(self):
+        for path in (ROOT / "profiles").glob("*.toml"):
+            data = tomllib.loads(path.read_text())
+            with self.subTest(profile=path.stem):
+                resolve(catalog(), [m for m in data["modules"] if m not in ("unattended-upgrades", "dnf-automatic")],
+                        data["variant"], profile=path.stem, graph_only=True, machine="x86_64")

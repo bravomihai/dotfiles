@@ -30,8 +30,27 @@
     "tray": {
         "spacing": 10
     },
+    // Defined everywhere, shown only where layout.jsonc places them (GPU on desktops, the rest on laptops).
+    "custom/gpu": {
+        "exec": "$HOME/.config/waybar/scripts/gpu.sh",
+        "format": "{}",
+        "interval": 3,
+        "tooltip": false
+    },
+    "backlight": {
+        "format": "Light {percent}%",
+        "on-scroll-up": "brightnessctl set 5%+",
+        "on-scroll-down": "brightnessctl set 5%-"
+    },
+    "battery": {
+        "format": "Bat {capacity}%",
+        "format-charging": "+{capacity}%",
+        "states": {
+            "warning": 25,
+            "critical": 10
+        }
+    },
     "include": [
-        "~/.config/waybar/layout.jsonc",
-        "~/.config/waybar/hardware.jsonc"
+        "~/.config/waybar/layout.jsonc"
     ]
 }

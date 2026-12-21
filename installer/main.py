@@ -46,12 +46,6 @@ def replay_options(saved):
     return choose
 
 
-def owner(folder):
-    """The module a stow folder belongs to: modules/<key>[/variants/<v>] or profiles/<profile>/<key>."""
-    parts = folder.relative_to(ROOT).parts
-    return parts[1] if parts[0] == "modules" else parts[2]
-
-
 def remember(home, roots, plan, previous, profile, preferences=None):
     path = state_dir(home) / "selection.json"
     if path.is_symlink():
@@ -75,7 +69,7 @@ def remember(home, roots, plan, previous, profile, preferences=None):
 
 def main():
     items = catalog()
-    profiles = {p.stem: read(p, {"variant", "modules"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
+    profiles = {p.stem: read(p, {"variant", "modules", "settings"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
     parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Linux dotfiles. No arguments opens the profile menu.")
     parser.add_argument("modules", nargs="*", help="module names, with all default features")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
@@ -246,8 +240,6 @@ def health_command(args, items, profiles, parser):
         plan = resolve(items, roots, variant, choose, profile=profile or config["profile"] or previous.get("profile"))
         if "autosync" in plan.modules and not (config["autosync"]["enabled"] and signers.path().is_file()):
             plan.user_services.discard("dotfiles-sync.timer")  # Off by design; automation.signers says why.
-        if host:
-            plan.generated.update(host.render_vars())
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
         report.scope = dict(profile=profile, variant=variant, modules=list(plan.modules),
                             source="modules" if scoped else "saved" if replay else "profile")
@@ -492,13 +484,11 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         raise SystemExit("No modules selected.")
     if replay:
         chooser = replay_options(previous["options"])
-    # Editing modules outside a profile keeps the machine's profile, and with it its own files.
+    # Editing modules outside a profile keeps the machine's profile, and with it its setting values.
     machine_profile = profile or current or saved.get("profile")
     plan = resolve(items, roots, variant, chooser, file_scope=scope, profile=machine_profile)
     if scope and scope.difference(plan.modules):
         parser.error("Requested module is no longer active in this checkout.")
-    if host and not scope:
-        plan.generated.update(host.render_vars())
     image_tool = initramfs.detect()
     feeds_image = initramfs.add_files(plan, items, image_tool, ROOT, scope=scope)
     if not args.remove:
@@ -574,7 +564,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             if shared:
                 raise ValueError(f"Still required by the last selection: {sorted(shared)}")
         # Dependencies shared by other applications stay installed.
-        plan.links = {r: pair for r, pair in plan.links.items() if owner(pair[1]) in roots}
+        plan.links = {r: pair for r, pair in plan.links.items()
+                      if pair[1].relative_to(ROOT / "modules").parts[0] in roots}
         links = [r for r,(s,_) in plan.links.items() if link_matches(guard(home,r),s)]
         print("Detach only:", *links, sep="\n  ")
         if links and not args.dry_run and input("Detach these links? [y/N] ").lower() == "y":

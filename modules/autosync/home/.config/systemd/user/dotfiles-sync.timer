@@ -1,4 +1,4 @@
-# Managed by ~/dotfiles (autosync). Shortly after boot, then hourly; Persistent catches up after suspend.
+# Managed by ~/dotfiles (autosync). Shortly after boot, then on the schedule setting; Persistent catches up after suspend.
 [Unit]
 Description=dotfiles: periodic pull
 

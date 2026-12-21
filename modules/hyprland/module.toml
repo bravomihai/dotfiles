@@ -4,7 +4,16 @@ variants = ["desktop", "laptop", "generic"]
 packages = ["hyprland", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "xorg-xwayland", "swaybg"]
 # Without this the module is pointless: it is hidden where it can't be installed.
 core = ["hyprland"]
-settings = ".config/hypr/dotfiles_options.lua"
+values = ".config/hypr/dotfiles_options.lua"
+
+# One hl.monitor() table per display; output = "" matches any display. Profiles list their own.
+[settings.monitors]
+default = [{ output = "", mode = "preferred", position = "auto", scale = 1 }]
+delivery = "include"
+
+[settings.brightness_keys]
+default = false
+delivery = "include"
 
 [options.terminal]
 name = "Kitty terminal"

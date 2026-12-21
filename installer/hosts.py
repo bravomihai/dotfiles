@@ -6,7 +6,6 @@ lets a machine use hosts/desktop.toml without its real hostname ever
 appearing in the repo.
 """
 from dataclasses import dataclass, field
-import json
 import os
 from pathlib import Path
 import platform
@@ -43,16 +42,9 @@ class Host:
     profile: str
     extra: list = field(default_factory=list)
     skip: list = field(default_factory=list)
-    vars: dict = field(default_factory=dict)
 
     def roots(self, modules):
         return [m for m in dict.fromkeys(modules + self.extra) if m not in self.skip]
-
-    def render_vars(self):
-        """[vars] reach configs as one generated JSON file."""
-        if not self.vars:
-            return {}
-        return {Path(".config/dotfiles/vars.json"): json.dumps(self.vars, indent=2, sort_keys=True) + "\n"}
 
 
 def name(env=None):
@@ -72,7 +64,7 @@ def load(host_name, profiles, root=ROOT):
     path = root / "hosts" / f"{host_name}.toml"
     if not path.is_file():
         return None
-    data = read(path, {"profile", "extra", "skip", "vars"})
+    data = read(path, {"profile", "extra", "skip"})
     for key in ("extra", "skip"):
         value = data.get(key, [])
         if not isinstance(value, list) or not all(isinstance(m, str) and re.fullmatch(NAME, m) for m in value):
@@ -80,10 +72,7 @@ def load(host_name, profiles, root=ROOT):
     profile = data.get("profile")
     if not isinstance(profile, str) or profile_name(profile, profiles) not in profiles:
         raise ValueError(f"{path}: unknown profile {data.get('profile')!r}")
-    if not isinstance(data.get("vars", {}), dict):
-        raise ValueError(f"{path}: vars must be a table")
-    return Host(host_name, path, profile_name(profile, profiles), data.get("extra", []), data.get("skip", []),
-                data.get("vars", {}))
+    return Host(host_name, path, profile_name(profile, profiles), data.get("extra", []), data.get("skip", []))
 
 
 def detect(sysfs=Path("/sys"), machine=None):

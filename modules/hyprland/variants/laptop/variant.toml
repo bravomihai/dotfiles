@@ -1,2 +1,5 @@
 # sof-firmware: Intel SOF DSP firmware; without it modern Intel laptops have no sound card at all.
 packages = ["brightnessctl", "sof-firmware"]
+
+[settings]
+brightness_keys = true

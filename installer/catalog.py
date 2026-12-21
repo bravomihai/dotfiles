@@ -83,12 +83,117 @@ def read(path, allowed):
     return data
 
 
+SETTING_TYPES = (bool, str, int, float, list, dict)
+
+
+def same_kind(value, default):
+    """A value must have its default's TOML type (integers and floats are both numbers)."""
+    numbers = (int, float)
+    if isinstance(default, bool) or isinstance(value, bool):
+        return type(value) is type(default)
+    if isinstance(default, numbers):
+        return isinstance(value, numbers)
+    return type(value) is type(default)
+
+
+def check_settings(path, item):
+    """[settings.<name>]: a default, and how it reaches the config: "include" puts it in the
+    generated values file the static config reads; "merge" writes it as key into one of the
+    module's own INI-style files (section.key), for formats that can't include another file."""
+    settings = item.get("settings", {})
+    if not isinstance(settings, dict):
+        raise ValueError(f"{path}: expected [settings.<name>] tables")
+    base = path.parent / "home"
+    for name, spec in settings.items():
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or not isinstance(spec, dict) or name in item.get("options", {}):
+            raise ValueError(f"{path}: invalid setting {name}")
+        delivery = spec.get("delivery")
+        allowed = {"default", "delivery"} | ({"file", "key"} if delivery == "merge" else set())
+        if set(spec) - allowed or not isinstance(spec.get("default"), SETTING_TYPES):
+            raise ValueError(f"{path}: invalid setting {name}")
+        if delivery == "include" and "values" not in item:
+            raise ValueError(f"{path}: setting {name} needs a values file")
+        if delivery == "merge" and not (isinstance(spec.get("file"), str) and (base / spec["file"]).is_file()
+                                        and re.fullmatch(r"[A-Za-z][\w.-]*\.[A-Za-z][\w-]*", spec.get("key", ""))
+                                        and isinstance(spec["default"], (bool, str, int, float))):
+            raise ValueError(f"{path}: setting {name} merges into a missing file or key")
+        if delivery not in ("include", "merge"):
+            raise ValueError(f"{path}: setting {name} needs delivery include or merge")
+
+
+def check_values(path, items, values):
+    """{module: {setting: value}} from a variant or profile: only declared settings, with their type."""
+    if not isinstance(values, dict):
+        raise ValueError(f"{path}: expected [settings] tables")
+    for key, table in values.items():
+        declared = items[key].get("settings", {}) if key in items else None
+        if declared is None or not isinstance(table, dict):
+            raise ValueError(f"{path}: settings for unknown module {key}")
+        for name, value in table.items():
+            if name not in declared or not same_kind(value, declared[name]["default"]):
+                raise ValueError(f"{path}: invalid {key} setting {name}")
+    return values
+
+
+def profile_values(items, profile, root=ROOT):
+    """A profile's own setting values, the last layer over module defaults and the variant."""
+    path = root / "profiles" / f"{profile}.toml"
+    if not profile or not re.fullmatch(NAME, profile) or not path.is_file():
+        return {}
+    return check_values(path, items, read(path, {"variant", "modules", "settings"}).get("settings", {}))
+
+
+def lua(value):
+    """A TOML value as a Lua literal: tables keep their keys, lists their order."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
+        return f'"{escaped}"'
+    if isinstance(value, list):
+        return "{ " + ", ".join(lua(v) for v in value) + " }" if value else "{}"
+    return "{ " + ", ".join(f"[{lua(k)}] = {lua(v)}" for k, v in value.items()) + " }" if value else "{}"
+
+
+def ini(value):
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def merge(text, key, value):
+    """Replace one Section.Key in an INI-style file, keeping every other line as it is."""
+    section, _, name = key.rpartition(".")
+    lines = text.splitlines()
+    current, end = None, None
+    for number, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if current == section:
+                break
+            current = stripped[1:-1].strip()
+            end = number + 1 if current == section else end
+            continue
+        if current == section:
+            end = number + 1 if stripped else end
+            field, sep, _ = line.partition("=")
+            if sep and field.strip() == name:
+                lines[number] = field + sep + (" " if line[len(field) + 1:].startswith(" ") else "") + ini(value)
+                return "\n".join(lines) + "\n"
+    if end is None:
+        lines += ["", f"[{section}]"] if lines else [f"[{section}]"]
+        end = len(lines)
+    lines.insert(end, f"{name}={ini(value)}")
+    return "\n".join(lines) + "\n"
+
+
 def catalog(root=ROOT):
     result = {}
     for path in sorted(root.glob("modules/*/module.toml")):
         key = path.parent.name
-        item = read(path, LISTS | {"name", "category", "options", "settings", "layout", "gsettings",
+        item = read(path, LISTS | {"name", "category", "options", "values", "settings", "layout", "gsettings",
                                    "package_names", "extra", "initramfs"})
+        check_settings(path, item)
         package_tables(path, item)
         if not isinstance(item.get("initramfs", False), bool):
             raise ValueError(f"{path}: initramfs must be true or false")
@@ -186,6 +291,8 @@ class Plan:
     # Optional hand-written files (secrets, identity) that --diff --dry-run mentions when missing.
     local_files: dict = field(default_factory=dict)
     links: dict = field(default_factory=dict)
+    # module -> {setting: value} after the default, variant and profile layers.
+    values: dict = field(default_factory=dict)
     gsettings: dict = field(default_factory=dict)
     generated: dict = field(default_factory=dict)
     system: dict = field(default_factory=dict)
@@ -207,9 +314,9 @@ def files(directory):
 
 def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, file_scope=None, machine=None,
             profile=None):
-    """profile names profiles/<profile>/<module>/home files that replace that module's own targets:
-    one machine's hardware settings without a variant of its own."""
+    """Setting values stack: the module's default, then its variant.toml, then the profile's [settings.<module>]."""
     plan = Plan(variant)
+    mine = profile_values(items, profile, root) if profile else {}
     machine = machine or MACHINE
     visiting = []
 
@@ -268,31 +375,32 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
         collect(key, item)
         for rel in item.get("local_files", []):
             plan.local_files.setdefault(rel, key)
+        values = {name: spec["default"] for name, spec in item.get("settings", {}).items()}
         if (extra / "variant.toml").exists():
-            override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
+            override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra", "settings"})
             package_tables(extra / "variant.toml", override)
+            values.update(check_values(extra / "variant.toml", items, {key: override.get("settings", {})})[key])
             collect(key, override)
             for dep in override.get("dependencies", []):
                 require(key, dep)
+        values.update(mine.get(key, {}))
+        plan.values[key] = values
         if not graph_only and (file_scope is None or key in file_scope):
-            own = root / "profiles" / profile / key if profile and re.fullmatch(NAME, profile) else None
-            collect_files(item, base, extra, own, active)
+            collect_files(item, base, extra, active, values)
         plan.modules[key] = active
         visiting.pop()
 
-    def collect_files(item, base, extra, own, active):
+    def collect_files(item, base, extra, active, values):
         for schema, entries in item.get("gsettings", {}).items():
             for key, value in entries.items():
                 if (schema, key) in plan.gsettings:
                     raise ValueError(f"Conflicting setting: {schema}.{key}")
                 plan.gsettings[schema, key] = value
-        mine = set()
         for folder in (base, extra):
             for rel, src in files(folder / "home"):
                 if rel in plan.links or rel in plan.generated:
                     raise ValueError(f"Conflicting home target: {rel}")
                 plan.links[rel] = (src, folder)
-                mine.add(rel)
             for rel, src in files(folder / "system"):
                 if rel.parts[0] != "etc" or rel in plan.system:
                     raise ValueError(f"Invalid system target: {rel}")
@@ -301,15 +409,20 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 if rel.parts[0] != "etc" or rel in plan.system or rel in plan.seed:
                     raise ValueError(f"Invalid seed target: {rel}")
                 plan.seed[rel] = src
-        if own:
-            for rel, src in files(own / "home"):
-                if rel not in mine:
-                    raise ValueError(f"{own}: {rel} replaces nothing in this module")
-                plan.links[rel] = (src, own)
+        # "merge" settings turn one of the module's files into a generated copy with those keys set.
+        merged = {}
+        for name, spec in item.get("settings", {}).items():
+            if spec["delivery"] == "merge":
+                rel = Path(spec["file"])
+                text = merged.get(rel) or (base / "home" / rel).read_text()
+                merged[rel] = merge(text, spec["key"], values[name])
+        for rel, text in merged.items():
+            del plan.links[rel]
+            plan.generated[rel] = text
         # A sync replays saved choices without filtering by package availability.
         # Emit the same disabled values at install time, even for hidden options.
         options = options_for(item, variant, machine, check_packages=False)
-        for target in ("settings", "layout"):
+        for target in ("values", "layout"):
             if target not in item:
                 continue
             rel = Path(item[target])
@@ -318,7 +431,10 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             if target == "layout":
                 plan.generated[rel] = render_layout(options, active)
                 continue
+            # Menu options as booleans, then "include" settings with their stacked values.
             lines = ['    ["%s"] = %s,' % (k, str(k in active).lower()) for k in options]
+            lines += [f"    [{lua(name)}] = {lua(values[name])}," for name, spec in item.get("settings", {}).items()
+                      if spec["delivery"] == "include"]
             plan.generated[rel] = "return {\n" + "\n".join(lines) + "\n}\n"
 
     for name in roots:

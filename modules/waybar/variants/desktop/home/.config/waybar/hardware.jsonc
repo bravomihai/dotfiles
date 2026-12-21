@@ -1,8 +1,0 @@
-{
-    "custom/gpu": {
-        "exec": "$HOME/.config/waybar/scripts/gpu.sh",
-        "format": "{}",
-        "interval": 3,
-        "tooltip": false
-    }
-}

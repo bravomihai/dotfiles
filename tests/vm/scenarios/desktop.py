@@ -16,13 +16,12 @@ def variants(home, env):
     variant, profile = saved["variant"], saved["profile"]
     assert ("custom/gpu" in right) == (variant == "desktop")
     assert ("battery" in right) == (variant == "laptop")
-    # A profile's own hardware file wins over its variant's shared one.
-    rel = Path(".config/hypr/hardware.lua")
-    own = Path("profiles", profile, "hyprland/home", rel)
-    expected = own if own.is_file() else Path("modules/hyprland/variants", variant, "home", rel)
-    hardware = home / rel
-    assert hardware.is_symlink() and hardware.resolve() == expected.resolve(), (hardware.resolve(), expected)
-    assert ("desc:" in hardware.read_text()) == own.is_file()
+    # One static hardware.lua everywhere; the profile's monitors and the variant's keys arrive as values.
+    hardware = home / ".config/hypr/hardware.lua"
+    assert hardware.resolve() == Path("modules/hyprland/home/.config/hypr/hardware.lua").resolve()
+    options = (home / ".config/hypr/dotfiles_options.lua").read_text()
+    assert ('"desc:' in options) == (profile == "blackpearl"), options
+    assert ('["brightness_keys"] = true' in options) == (variant == "laptop"), options
 
 
 def wait_for(predicate, label, timeout=45):

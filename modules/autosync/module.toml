@@ -8,3 +8,10 @@ python = "python3"
 
 [package_names.fedora]
 python = "python3"
+
+# How often the timer checks for signed updates (a systemd OnCalendar expression).
+[settings.schedule]
+default = "hourly"
+delivery = "merge"
+file = ".config/systemd/user/dotfiles-sync.timer"
+key = "Timer.OnCalendar"
