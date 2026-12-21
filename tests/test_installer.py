@@ -316,6 +316,7 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
         self.assertFalse((self.home/".config/openrgb").exists())
 
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen needed")
     def test_autosync_trusts_only_this_machines_key(self):
         signers = self.home / ".config/dotfiles/allowed_signers"
         self.assertIn("Auto-sync stays off", self.cli("autosync", "--configs-only", "--dry-run"))
