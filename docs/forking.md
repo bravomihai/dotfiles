@@ -38,7 +38,7 @@ On other machines, paste the same line into that file by hand.
 Copy the closest profile and name it after the machine:
 
 ```bash
-cp profiles/generic.toml profiles/<hostname>.toml
+cp profiles/<closest>.toml profiles/<hostname>.toml
 ```
 
 Edit `variant`, `modules` and any `[settings.<module>]` values ([configuration.md](configuration.md#profiles)). [modules.md](modules.md) lists what each module offers.
@@ -49,7 +49,7 @@ Edit `variant`, `modules` and any `[settings.<module>]` values ([configuration.m
 ./install.sh --profile <hostname>
 ```
 
-This records the profile in `~/.config/dotfiles/config.toml`, so later runs and auto-sync use it without asking. On another machine, clone your fork with `-b stable` and run the same with that machine's profile ([autosync.md](autosync.md#stable-and-main)). To preselect profiles by hostname instead, add `hosts/<hostname>.toml` ([configuration.md](configuration.md#which-profile-a-machine-gets)).
+This records the profile in `~/.config/dotfiles/config.toml`, so later runs and auto-sync use it without asking. On another machine, clone your fork with `-b stable` and run the same with that machine's profile ([autosync.md](autosync.md#stable-and-main)). The installer never picks a profile by itself ([configuration.md](configuration.md#which-profile-a-machine-gets)).
 
 ## 5. Commit
 

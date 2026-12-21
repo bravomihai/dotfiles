@@ -12,18 +12,19 @@ Start from an installed system with networking, a regular user and sudo. Install
 
 | Command | Does |
 | --- | --- |
-| `./install.sh` | Pick a profile, adjust modules in the menu, review the plan, apply |
+| `./install.sh` | Pick a profile or a variant (first run only, nothing preselected), adjust modules in the menu, review the plan, apply |
 | `./install.sh --dry-run` | The same, ending at the plan |
 | `./install.sh --list` | List modules |
-| `./install.sh --profile generic` | Start from a named profile (it also sets the variant) |
-| `./install.sh --profile generic docker` | A profile with Docker selected on top |
-| `./install.sh nvim` | One module with its default options, no profile |
+| `./install.sh --profile <profile>` | Start from a named profile (it also sets the variant) |
+| `./install.sh --profile <profile> docker` | A profile with Docker selected on top |
+| `./install.sh --variant generic nvim` | One module with its default options, no profile |
+| `./install.sh nvim` | The same with the saved variant; on a first run the menu asks for one |
 | `./install.sh nvim -i` | Choose that module's options first |
 | `./install.sh kitty bash git` | Several modules |
 | `./install.sh hyprland --variant laptop -i` | A module with another variant's hardware settings |
-| `./install.sh --profile generic --configs-only` | User files only: no packages, no system changes (Stow must be installed) |
+| `./install.sh --profile <profile> --configs-only` | User files only: no packages, no system changes (Stow must be installed) |
 
-A profile dry run uses the profile's defaults unless you add `-i`. Named modules use their default options and the last variant you used (`generic` on first use). Modules a machine can't run (wrong variant, CPU or package manager, or a required package this distro doesn't have) drop out of a profile with a "Not available here" note; a module you name explicitly fails instead.
+A profile dry run uses the profile's defaults unless you add `-i`. Named modules use their default options and the variant you saved; on a first run without `--variant` the menu asks for one. Modules a machine can't run (wrong variant, CPU or package manager, or a required package this distro doesn't have) drop out of a profile with a "Not available here" note; a module you name explicitly fails instead.
 
 ## Packages
 
@@ -92,9 +93,9 @@ Sync works from the saved selection (`$XDG_STATE_HOME/dotfiles/selection.json`).
 
 | Command | Checks |
 | --- | --- |
-| `./install.sh --health` | The last applied selection, or the machine's profile on a new machine |
-| `./install.sh --health --profile generic` | A profile's defaults |
-| `./install.sh --health nvim` | One module |
+| `./install.sh --health` | The last applied selection; skipped on a machine with none |
+| `./install.sh --health --profile <profile>` | A profile's defaults |
+| `./install.sh --health nvim` | One module (with the saved variant, else add `--variant`) |
 | `./install.sh --health waybar --variant laptop` | One module for a variant |
 | `./install.sh --health --json` | Any of the above as JSON |
 

@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adopt
 import bootstrap
 import diff as drift
-import hosts
 import initramfs
 import machine
 import catalog as catalog_module
@@ -59,8 +58,12 @@ def remember(home, roots, plan, previous, profile, preferences=None):
             "options": plan.modules, "others": others}
     data["preferences"] = {k: v for k, v in (preferences or {}).items()
                            if k in plan.modules and set(v) != set(plan.modules[k])}
-    if data == previous:
-        return
+    # Compare with the file, not with previous: loading drops retired modules from previous in memory only.
+    try:
+        if json.loads(path.read_text()) == data:
+            return
+    except (OSError, ValueError):
+        pass
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
         json.dump(data, stream, indent=2)
         stream.write("\n")
@@ -70,11 +73,10 @@ def remember(home, roots, plan, previous, profile, preferences=None):
 def main():
     items = catalog()
     profiles = {p.stem: read(p, {"variant", "modules", "settings"}) for p in sorted(ROOT.glob("profiles/*.toml"))}
-    parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Linux dotfiles. No arguments opens the profile menu.")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Personal Linux dotfiles. Choose a profile or a variant on the first run.")
     parser.add_argument("modules", nargs="*", help="module names, with all default features")
     parser.add_argument("-i", "--interactive", action="store_true", help="choose optional features")
-    parser.add_argument("--profile", choices=profiles, type=lambda name: hosts.profile_name(name, profiles),
-                        help="interactive installation preset")
+    parser.add_argument("--profile", choices=profiles, help="machine profile and its declared variant")
     parser.add_argument("--variant", choices=VARIANTS)
     parser.add_argument("--configs-only", action="store_true", help="user files and preferences only, no packages or system changes")
     parser.add_argument("--dry-run", action="store_true", help="preview without applying")
@@ -124,7 +126,6 @@ def dispatch(args, items, profiles, parser):
         parser.error("--remove needs explicit module names")
     if args.profile and args.variant:
         parser.error("choose --profile or --variant")
-    host = hosts.load(hosts.name(), profiles)
     backend = bootstrap.detect()
     catalog_module.BACKEND = backend.name if backend else "none"
     inventory = None
@@ -149,8 +150,16 @@ def dispatch(args, items, profiles, parser):
     if early:
         progress.sudo_keepalive()
     with progress.quiet_console() if early else contextlib.nullcontext():
-        return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
+        return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend,
                                          inventory, config))
+
+
+def saved_profile(name, profiles):
+    if name in profiles:
+        return name
+    # A retired profile leaves the saved variant, module list and options intact.
+    alias = catalog_module.LEGACY_PROFILES.get(name)
+    return alias if alias in profiles else None
 
 
 def load_selection(state, profiles, items):
@@ -161,7 +170,7 @@ def load_selection(state, profiles, items):
     upgrade_selection(previous)
     for entry in [previous, *previous.get("others", {}).values()]:
         if entry.get("profile"):
-            entry["profile"] = hosts.profile_name(entry["profile"], profiles)
+            entry["profile"] = saved_profile(entry["profile"], profiles)
     gone = forget_removed(previous, items)
     return previous, gone
 
@@ -185,7 +194,7 @@ def health_command(args, items, profiles, parser):
     home = Path.home().resolve()
     try:
         previous, gone = load_selection(state_dir(home) / "selection.json", profiles, items)
-        if previous and (not previous.get("roots") or previous.get("variant") not in VARIANTS):
+        if previous and (not isinstance(previous.get("roots"), list) or previous.get("variant") not in VARIANTS):
             raise ValueError("invalid active selection")
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         report.add("system.selection", "fail", "Unreadable or invalid saved selection.",
@@ -196,27 +205,25 @@ def health_command(args, items, profiles, parser):
         profile = args.profile
         scoped = bool(args.modules)
         replay = not profile and not scoped
-        if replay and previous:
-            profile = config["profile"] or previous.get("profile")
-            if profile and profile not in profiles:
-                report.add("system.profile", "warn", "Saved profile no longer exists.",
-                           "Choose a current profile in ./install.sh.")
+        saved_name = config["profile"] or previous.get("profile")
+        current = saved_profile(saved_name, profiles)
+        if replay and saved_name and not current:
+            report.add("system.profile", "warn", "Saved profile no longer exists.",
+                       "The saved variant and module choices still apply.")
         if replay and gone:
             report.add("system.retired", "warn", "Retired modules " + ", ".join(sorted(gone)),
                        "Review the saved selection in ./install.sh.")
-        host = hosts.load(hosts.name(), profiles) if not scoped else None
-        if replay and not previous:
-            if host:
-                profile, replay = host.profile, False
-            else:
-                report.add("system.scope", "skip", "No saved installation or host mapping.",
-                           "Pass --profile NAME or a module to inspect its defaults.")
-                report.attempt("services.units", health.services, catalog_module.Plan("generic"), False)
-                return report.finish(args.json)
-        if host and host.profile != profile:
-            host = None
+        if replay and not previous.get("roots"):
+            report.add("system.scope", "skip", "No active saved modules.",
+                       "Pass --profile NAME or a module and --variant to inspect defaults.")
+            report.attempt("services.units", health.services, catalog_module.Plan("generic"), False)
+            return report.finish(args.json)
         if replay or scoped:
-            variant = args.variant or previous.get("variant", "generic")
+            if replay:
+                profile = current
+            variant = args.variant or previous.get("variant") or profiles.get(current, {}).get("variant")
+            if not variant:
+                parser.error("Choose --variant for a module check before the first installation.")
             roots = args.modules if scoped else previous["roots"]
             saved = selection_for(previous, variant).get("options", {})
             choose = replay_options(saved)
@@ -224,8 +231,6 @@ def health_command(args, items, profiles, parser):
             preset = profiles[profile]
             variant = preset["variant"]
             roots = preset["modules"]
-            if host:
-                roots = host.roots(roots)
             choose = None
         if variant not in VARIANTS:
             raise ValueError("Invalid variant")
@@ -238,7 +243,8 @@ def health_command(args, items, profiles, parser):
                            "Unavailable here " + ", ".join(unavailable), "Review module requirements.")
         if not roots:
             raise ValueError("No compatible modules")
-        plan = resolve(items, roots, variant, choose, profile=profile or config["profile"] or previous.get("profile"))
+        settings_profile = profile or (current if not args.variant else None)
+        plan = resolve(items, roots, variant, choose, profile=settings_profile)
         if "autosync" in plan.modules and not config["autosync"]["enabled"]:
             plan.user_services.discard("dotfiles-sync.timer")
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
@@ -253,7 +259,7 @@ def health_command(args, items, profiles, parser):
         health.inspect(report, plan, home, backend, inventory, scoped)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
         report.add("system.plan", "fail", f"Cannot resolve the selected modules ({error}).",
-                   "Review the profile, host mapping and variant with ./install.sh --dry-run.")
+                   "Review the profile and variant with ./install.sh --dry-run.")
     return report.finish(args.json)
 
 
@@ -407,15 +413,15 @@ def usable(items, key, variant):
     return True
 
 
-def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None, inventory=None,
+def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, inventory=None,
               config=None):
     config = config or machine.load()
-    # The machine's profile lives in config.toml, outside the repository; --profile changes it.
-    current = config["profile"] if config["profile"] in profiles else None
+    current = saved_profile(config["profile"] or previous.get("profile"), profiles)
     profile = args.profile
+    variant = args.variant
     notes = []
     scope = set(args.modules) if args.sync and args.modules else None
-    replay = args.sync or (args.diff and not profile and not args.modules)
+    replay = args.sync or (args.diff and not profile and not args.modules and not variant)
     if replay:
         if not previous:
             parser.error("No saved selection. Apply a profile or module first.")
@@ -423,44 +429,34 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             unknown = scope.difference(previous["options"])
             if unknown:
                 parser.error("Not in saved selection: " + ", ".join(sorted(unknown)))
-    if not replay and not profile and not args.modules and current:
-        profile = current
-        notes.append(f"Profile: {profile} (from {machine.path()})")
-    elif not replay and not profile and not args.modules and host:
-        profile = host.profile
-        notes.append(f"Profile: {profile} (from hosts/{host.path.name})")
-    if not replay and not profile and not args.modules:
-        if args.diff:
-            parser.error("specify modules or --profile for noninteractive inspection")
-        last = previous.get("profile")
-        if last not in profiles:
-            # A guess only preselects; it never applies on its own.
-            variant = previous.get("variant") or hosts.detect()[0]
-            last = hosts.suggest(profiles, variant)
-            if last:
-                print(f"Suggested profile: {last}")
-        labels = {name: f"{name} ({spec['variant']})" if "variant" in spec else name
-                  for name, spec in profiles.items()}
-        profile = nav.select("Profile", labels, [last] if last else [], single=True)[0]
-    if host and host.profile != ((current or previous.get("profile")) if replay else profile):
-        host = None
-    nav.scope = profile
-    preset = profiles.get(profile, {})
-    variant = preset.get("variant", args.variant or previous.get("variant", "generic"))
+        variant = previous["variant"]
+    elif not profile and not variant:
+        if current:
+            if not args.modules:
+                profile = current
+                notes.append(f"Profile: {profile} (from {machine.path()})")
+            variant = profiles[current]["variant"]
+        elif previous.get("variant"):
+            variant = previous["variant"]
+        else:
+            profile, variant = nav.configuration(profiles, VARIANTS, modules=bool(args.modules))
+    if profile:
+        variant = profiles[profile]["variant"]
     if variant not in VARIANTS:
         parser.error("invalid profile variant")
-    interactive = args.interactive or (profile and not args.diff and (not args.dry_run or not args.profile))
+    full_menu = not args.modules or bool(profile)
+    interactive = args.interactive or (not replay and not args.diff and full_menu
+                                       and (not args.dry_run or not args.profile))
     saved = selection_for(previous, variant)
+    nav.scope = (profile, variant)
     nav.saved = {**saved.get("options", {}), **saved.get("preferences", {})}
     nav.preferences = {}
-    initial = preset.get("modules", [])
-    if host and not replay:
-        initial = host.roots(initial)
+    initial = profiles.get(profile, {}).get("modules", [])
     # A profile is a wish list: swap in a declared stand-in (Sway for Hyprland), then drop what still can't run.
     initial = substitute(initial, lambda key: usable(items, key, variant), items)
     dropped = [m for m in initial if not usable(items, m, variant)]
     initial = [m for m in initial if m not in dropped]
-    if profile and interactive and saved.get("profile", profile) == profile:
+    if full_menu and interactive and saved.get("profile") == profile:
         initial = saved.get("roots", initial)
     roots = previous["roots"] if replay else list(dict.fromkeys(initial + args.modules))
     # Saved picks this machine can no longer install drop out with a note; typed module names still fail loudly.
@@ -475,20 +471,20 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if set(roots) - labels.keys():
             parser.error(f"Unavailable for {variant}: {set(roots)-labels.keys()}")
         if menu.terminal():
-            roots, chooser = nav.modules(items, variant, list(labels) if profile else roots, roots, grouped=bool(profile))
+            roots, chooser = nav.modules(items, variant, list(labels) if full_menu else roots, roots, grouped=full_menu)
         else:
             nav.graph = lambda selected: resolve(items, selected, variant, nav.saved_options, graph_only=True)
-            if profile:
+            if full_menu:
                 roots = nav.select("Top-level modules", labels, roots, modules=True,
                                    manual={k for k in labels if items[k].get("opt_in")})
             nav.roots = roots
             chooser = nav.options
-    if not roots:
+    if not roots and not (replay and not previous["roots"]):
         raise SystemExit("No modules selected.")
     if replay:
         chooser = replay_options(previous["options"])
     # Editing modules outside a profile keeps the machine's profile, and with it its setting values.
-    machine_profile = profile or current or saved.get("profile")
+    machine_profile = profile or (current if not args.variant else None)
     plan = resolve(items, roots, variant, chooser, file_scope=scope, profile=machine_profile)
     if scope and scope.difference(plan.modules):
         parser.error("Requested module is no longer active in this checkout.")
@@ -505,12 +501,12 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if args.sync:
             return
         preferences = {**saved.get("preferences", {}), **plan.modules, **nav.preferences}
-        if not profile and saved:
+        if args.modules and not profile and saved:
             # Editing a module inside a profile must retain unrelated roots.
             combined = list(dict.fromkeys(saved["roots"] + roots))
             merged = resolve(items, combined, variant,
                              replay_options({**nav.saved, **plan.modules}), graph_only=True)
-            remember(home, merged.independent(combined), merged, previous, saved.get("profile"), preferences)
+            remember(home, merged.independent(combined), merged, previous, machine_profile, preferences)
         else:
             remember(home, roots, plan, previous, profile, preferences)
 

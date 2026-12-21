@@ -40,10 +40,9 @@ flowchart LR
 flowchart TD
     tStart(["install.sh"]) --> tHost{"profile?"}
     tHost -->|"--profile"| tP
-    tHost -->|"~/.config/dotfiles/config.toml"| tP
-    tHost -->|"hosts/#lt;hostname#gt;.toml"| tP
-    tHost -->|"auto-detect chassis/arch"| tP
-    tHost -->|"ask"| tP
+    tHost -->|"--variant"| tP
+    tHost -->|"saved choice"| tP
+    tHost -->|"ask, nothing preselected"| tP
     tP["profile: variant, modules, setting values"] --> tFilter["filter modules by<br/>variant and arch"]
     tFilter --> tDistro["detect distro<br/>/etc/os-release"]
     tDistro --> tBackend["package backend<br/>pacman+yay · dnf · apt · configs-only"]
@@ -156,33 +155,11 @@ Docker and Compose are included in `blackpearl` and `silentmary`. The Docker mod
 
 ```mermaid
 flowchart LR
-    A["--profile flag"] -->|"else"| M["config.toml profile"]
-    M -->|"else"| B["hosts/#lt;hostname#gt;.toml"]
-    B -->|"else"| C["auto-detect"]
-    C -->|"unsure"| D["ask, as today"]
+    A["--profile or --variant"] -->|"else"| M["saved choice<br/>config.toml profile, selection.json variant"]
+    M -->|"else"| D["ask: every profile and variant, none preselected"]
 ```
 
-`hosts/<hostname>.toml`:
-
-```toml
-profile = "my-desktop"
-extra = ["docker"]
-skip = ["yay"]
-```
-
-Auto-detect:
-
-| Signal | Suggested variant |
-| --- | --- |
-| `hostnamectl chassis` is laptop/convertible, or `/sys/class/dmi/id/chassis_type` ∈ {8, 9, 10, 14, 31, 32}, or `/sys/class/power_supply/BAT*` exists | `laptop` |
-| `platform.machine() == "aarch64"` | `server` |
-| otherwise | `desktop` |
-
-| Machine | Profile |
-| --- | --- |
-| Desktop | the desktop profile (`hosts/desktop.toml`) |
-| Laptop | the laptop profile (`hosts/laptop.toml`) |
-| Pi | the server profile (`hosts/pi.toml`) |
+Profiles are machines, named after their hostnames; variants are device types. A profile declares its variant.
 
 **Machine config.** `~/.config/dotfiles/` holds the two things only the machine decides, both generated, so nothing has to exist before the first run:
 
@@ -196,11 +173,8 @@ Every successful run writes `config.toml` (atomically, only when it changed); un
 **Forks.** Clone → `./install.sh` → pick a profile → save it under `profiles/` → signed commit. Upstream changes come in with a local `git merge -S upstream/main` (GitHub's Sync fork button makes an unsigned merge that auto-sync rejects); a forker's commits come back with `git cherry-pick -S`.
 
 **Decisions.**
-- `hosts/` is versioned and only picks a profile on a machine's first run; `config.toml` keeps it after that. Per-machine values live in the profile's `[settings.<module>]` (see the Settings and values decision), not in host files.
-- Auto-detect never applies silently on a first run: it preselects in the menu, and noninteractive runs print which rule matched.
-
-**Open questions.**
-- Does `aarch64 → server` hold, or would a Pi ever run a desktop?
+- Nothing chooses for the user: no hostname mapping, no hardware, chassis or CPU guess, no preselection or suggestion. Hardware is only read for compatibility (a module's CPU, devices and package manager).
+- The first choice is saved (`config.toml`, `selection.json`) and reused; a profile deleted later keeps its saved variant and modules working. Per-machine values live in the profile's `[settings.<module>]` (see the Settings and values decision).
 
 ## 7. `--diff`
 
@@ -321,7 +295,7 @@ sequenceDiagram
 | 1 | CI: pytest + `--dry-run` in Debian, Fedora and Arch containers from day one (configs-only until §2 lands) | catches distro assumptions early |
 | 2 | Variants as one constant + `server` + CPU arch gating (§1) | Pi |
 | 3 | Package backends + name maps (§2); CI dry-runs now include packages | Pi |
-| 4 | Profile resolution + `hosts/` (§6) | per-machine runs without flags |
+| 4 | Profile resolution (§6) | per-machine runs without flags |
 | 5 | Server modules (§3) | Pi bring-up |
 | 6 | `--restore` (§5) | safer experimentation |
 | 7 | `--diff` (§7) | auto-sync confidence |
@@ -346,7 +320,7 @@ The Pi is blocked on steps 2 and 3.
 | Package maps keyed by `ID` or backend | both: `ID`, then `ID_LIKE`, then backend name | Ubuntu inherits Debian maps, per-distro overrides still possible |
 | Packages a distro lacks | skipped if absent from the backend's index; `false` in a map marks "not packaged" | index check catches what maps miss |
 | Backend-only modules | new `backends = [...]` key (paccache, unattended-upgrades, dnf-automatic) | not in the original design; keeps pacman-only timers off Debian |
-| Host files vs real hostnames | `$DOTFILES_HOST` → hostname, first run only; `config.toml` keeps the profile afterwards | the pointer file was a hand-made local file; the menu now records the choice |
+| Host files and hardware guesses | removed: the user picks a profile or variant once, and the choice is saved | a guess that preselects still decides for the user |
 | Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |

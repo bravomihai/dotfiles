@@ -52,6 +52,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_single_choice(self):
         state = Selection(["desktop", "laptop"], set(), single=True)
+        self.assertIsNone(state.handle(10, 5))
         state.handle(curses.KEY_UP, 5)
         self.assertEqual(state.handle(10, 5), ["laptop"])
 
@@ -84,7 +85,13 @@ class TerminalTests(unittest.TestCase):
 
     def test_profile_space_and_cancel(self):
         self.launch()
-        self.until(b"Profile")
+        self.until(b"Profile or variant")
+        initial = self.until(b"q quit")
+        self.assertNotIn(b"(*)", initial)
+        self.assertIn(b"Move to a choice", initial)
+        os.write(self.master, b"\r")
+        time.sleep(0.1)
+        self.assertEqual(select.select([self.master], [], [], 0.1)[0], [])
         profiles = sorted(p.stem for p in (ROOT / "profiles").glob("*.toml"))
         os.write(self.master, b"\x1bOH" + b"j" * profiles.index("silentmary") + b"\r")
         self.until(b"Modules")
@@ -104,7 +111,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
 
     def test_feature_choice_reaches_dry_run(self):
-        self.launch("nvim", "-i")
+        self.launch("--variant", "generic", "nvim", "-i")
         self.until(b"Space toggle")
         os.write(self.master, b"ljn\x1b[B \r")
         output = self.until(b"[x] nvim typescript")
@@ -113,7 +120,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.before, termios.tcgetattr(self.slave))
 
     def test_feature_back_and_review(self):
-        self.launch("hyprland", "nvim", "-i", preview=False)
+        self.launch("--variant", "generic", "hyprland", "nvim", "-i", preview=False)
         self.until(b"[x] Hyprland")
         # Clear Hyprland features, collapse, edit Neovim on this same screen.
         os.write(self.master, b"ljn hhjljnj")
@@ -137,7 +144,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.proc.wait(3), 1)
 
     def test_feature_tree_live(self):
-        self.launch("hyprland", "-i")
+        self.launch("--variant", "generic", "hyprland", "-i")
         self.until(b"Space toggle")
         os.write(self.master, b"ljnjj ")
         self.until(b"[ ] Rofi launcher")
@@ -154,7 +161,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.proc.wait(3), 0)
 
     def test_quiet_plan_and_progress(self):
-        self.launch("bash", preview=False)
+        self.launch("--variant", "generic", "bash", preview=False)
         output = self.until(b"Done (")
         self.assertRegex(output, rb"Full log: \S+\r?\n$")
         self.assertRegex(self.until(b")"), rb"^\d+s$")

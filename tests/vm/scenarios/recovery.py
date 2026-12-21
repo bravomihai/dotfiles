@@ -36,6 +36,6 @@ def exercise(home, env):
 
 
 def run():
-    for name in ("generic", "dutchman"):
+    for name in ("silentmary", "dutchman"):
         profile_home(name, exercise)
     note("Diff resolution, backup, restore, conflict preservation and selective removal verified")

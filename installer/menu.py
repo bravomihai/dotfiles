@@ -45,6 +45,17 @@ class Navigation:
             except Back:
                 self.path = self.path[:max(0, self.index - 1)]
 
+    def configuration(self, profiles, variants, *, modules):
+        # Distinct internal keys let a machine have the same name as a variant.
+        labels = {} if modules else {
+            f"profile:{name}": f"{name} ({spec['variant']}) · profile" for name, spec in profiles.items()
+        }
+        labels.update({f"variant:{name}": f"{name} · variant" for name in variants})
+        title = "Variant" if modules else "Profile or variant"
+        choice, = self.select(title, labels, [], single=True)
+        kind, name = choice.split(":", 1)
+        return (name, None) if kind == "profile" else (None, name)
+
     def modules(self, items, variant, available, defaults, grouped=False):
         page = (self.scope, "modules", tuple(available))
         if page not in self.states:
@@ -110,6 +121,10 @@ class Selection(Scrollable):
     top: int = 0
     manual: set = field(default_factory=set)
 
+    def __post_init__(self):
+        if self.single and not self.chosen:
+            self.cursor = -1
+
     def handle(self, key, rows):
         if key == 27:
             raise Back
@@ -117,8 +132,14 @@ class Selection(Scrollable):
             raise SystemExit("Cancelled.")
         if key in (10, 13, curses.KEY_ENTER):
             if self.single:
-                return [self.keys[self.cursor]]
+                return [self.keys[self.cursor]] if self.cursor >= 0 else None
             return [k for k in self.keys if k in self.chosen]
+        if self.cursor < 0:
+            if key in (curses.KEY_UP, ord("k"), curses.KEY_END):
+                self.cursor = len(self.keys) - 1
+            elif key in (curses.KEY_DOWN, ord("j"), curses.KEY_HOME):
+                self.cursor = 0
+            return
         self.move(key, rows)
         if not self.single:
             if key == ord(" "):
@@ -188,6 +209,8 @@ def _screen(screen, title, labels, state, can_back):
             line(0, "Resize terminal (q exits)")
         else:
             position = f"{state.cursor + 1}/{len(state.keys)}"
+            if state.cursor < 0:
+                position = "Move to a choice to continue"
             line(0, f" {title}", "accent")
             if modules:
                 auto = len(state.plan.modules) - len(state.roots)
@@ -285,7 +308,9 @@ def _line_select(title, labels, state, graph):
             print(f"  {i:2} {_row(key, labels[key], chosen, plan)}")
         automatic = set(plan.modules) - chosen if plan else set()
         prompt = "Number" if single else "Toggle numbers, a = all, n = none"
-        answer = input(prompt + ", Enter = accept, q = cancel > ").strip()
+        if not single or chosen:
+            prompt += ", Enter = accept"
+        answer = input(prompt + ", q = cancel > ").strip()
         if answer == "q":
             raise SystemExit("Cancelled.")
         if not answer:

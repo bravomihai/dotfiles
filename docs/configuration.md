@@ -57,20 +57,12 @@ There is no templating and there are no `.local` override files: a config file i
 ## Which profile a machine gets
 
 ```text
---profile ──▶ config.toml profile ──▶ hosts/<name>.toml ──▶ menu, with a hardware guess
+--profile or --variant ──▶ the saved choice ──▶ menu, nothing preselected
 ```
 
-After the first run the profile lives in `~/.config/dotfiles/config.toml`; `--profile NAME` changes it. A commit can never change which profile a machine uses.
+You always choose. On a machine's first run the menu lists every profile (with its variant) and every variant, and none is preselected or suggested: the installer never guesses from the hostname, the hardware or the CPU. Picking a profile applies its declared variant and module list. Picking a variant starts from an empty module list. With module names on the command line, the menu asks only for the variant.
 
-Before that, `hosts/<name>.toml` can preselect one on the first run. The name comes from `$DOTFILES_HOST`, else the hostname. A host file sets `profile`, adds `extra` modules and removes `skip` modules:
-
-```toml
-profile = "generic"
-extra = ["docker"]
-skip = ["paccache"]
-```
-
-Without either, the menu guesses the variant (laptop for a portable chassis or a battery, server for aarch64, desktop otherwise) and suggests a profile for it. You can change it before continuing.
+After that the choice is saved: the profile in `~/.config/dotfiles/config.toml`, the variant and modules in the saved selection. Later runs reuse it without asking, and `--profile NAME` or `--variant NAME` changes it. A commit can never change which profile a machine uses. If a saved profile is later deleted from the repository, its variant and module choices keep working, and modules deleted from the repository drop out of the saved selection with a note.
 
 ## Machine config
 

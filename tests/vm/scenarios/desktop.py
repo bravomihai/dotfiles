@@ -163,9 +163,23 @@ def run():
              "the native guests don't already prove. The variant and profile files above were checked.")
     if not {"hyprland", "sway"} & available:
         skip("Neither Hyprland nor Sway is in the installer package index.")
-    # The generic profile asks for Hyprland; where it is missing the installer puts Sway in its place.
-    install("--profile", "generic")
-    assert compositor(HOME) == ("hyprland" if "hyprland" in available else "sway")
+    # Exercise an explicit variant without personal display settings or AUR prompts.
+    wm = "hyprland" if "hyprland" in available else "sway"
+    look = ["hypr-look", "hypr-animations"] if wm == "hyprland" else []
+    wanted = ["bash", "git", "nvim", "gtk", "qt", "waybar", "mako", "docker", wm, *look]
+    # Named modules fail loudly when unusable, so leave out what this distro can't run, as a profile would
+    # (the Waybar module needs networkmanager-dmenu, which Debian and Fedora don't package).
+    import catalog
+    import main
+    backend = bootstrap.detect()
+    catalog.BACKEND = backend.name
+    installed = backend.installed()
+    catalog.INSTALLABLE = lambda package, names: bootstrap.installable(backend, package, names, installed, available)
+    items = catalog.catalog()
+    usable = [m for m in wanted if main.usable(items, m, "generic")]
+    assert {"bash", "git", "nvim", "docker", wm} <= set(usable), usable
+    install("--variant", "generic", *usable)
+    assert compositor(HOME) == wm
     if DISTRO == "arch":
         cmd("sudo", "-n", "pacman", "-S", "--needed", "--noconfirm", "mesa", "libnotify", "grim",
             "ttf-dejavu", "polkit", timeout=600)
@@ -199,6 +213,12 @@ def diagnose():
 def after_reboot():
     # Start a new login after installing the audio stack and its user sockets.
     try:
+        cmd("systemctl", "is-enabled", "docker.service")
+        cmd("systemctl", "is-active", "docker.service")
+        assert "docker" in cmd("id", "-Gn").split()
+        cmd("docker", "info", "--format", "{{.ServerVersion}}")
+        cmd("sh", "-c", "docker compose version || docker-compose version")
+        note("Docker, Compose and group access verified.")
         session()
     except BaseException:
         diagnose()

@@ -32,9 +32,9 @@ def after_reboot():
     checks = {c["id"]: c for c in report["checks"]}
     assert report["schema_version"] == 1 and report["scope"]["profile"] == "dutchman"
     for key in ("configuration.links", "configuration.generated", "configuration.system",
-                "services.user.dotfiles-sync.timer", "services.groups"):
+                "services.user.dotfiles-sync.timer"):
         assert checks[key]["status"] == "ok", checks[key]
-    assert "development.nvim" not in checks
+    assert "services.groups" not in checks and "development.nvim" not in checks
     cmd("nvim", "--headless", "-i", "NONE", "-n", "-c",
         "lua if vim.v.errmsg ~= '' or not vim.o.number then vim.cmd('cquit') end", "-c", "qa!")
     note("Server profile, minimal Neovim, reboot, services, sync repair and repeat installation verified")

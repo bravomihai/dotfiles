@@ -23,7 +23,7 @@ class HealthCLI(unittest.TestCase):
         self.home = Path(tmp.name)
         self.state = self.home / "state/dotfiles/selection.json"
         self.env = dict(os.environ, HOME=tmp.name, XDG_STATE_HOME=tmp.name + "/state",
-                        XDG_CONFIG_HOME=tmp.name + "/.config", DOTFILES_HOST="no-mapping",
+                        XDG_CONFIG_HOME=tmp.name + "/.config",
                         GSETTINGS_BACKEND="keyfile")
         self.env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)
         # A diagnostic must not prompt, contact a remote or start a service.
@@ -51,14 +51,14 @@ class HealthCLI(unittest.TestCase):
         return result["scope"], {c["id"]: c for c in result["checks"]}
 
     def test_autosync_checks_timer_without_keys_unless_disabled(self):
-        _, checks = self.report("autosync")
+        _, checks = self.report("autosync", "--variant", "server")
         self.assertEqual(checks["automation.signers"]["status"], "warn")
         self.assertIn('* namespaces="git" ssh-ed25519', checks["automation.signers"]["fix"])
         self.assertEqual(checks["services.user"]["status"], "skip")  # Unreachable user bus.
         config = self.home / ".config/dotfiles/config.toml"
         config.parent.mkdir(parents=True)
         config.write_text("[autosync]\nenabled = false\n")
-        _, checks = self.report("autosync")
+        _, checks = self.report("autosync", "--variant", "server")
         self.assertEqual(checks["automation.enabled"]["status"], "skip")
         self.assertNotIn("automation.signers", checks)
         self.assertNotIn("services.user", checks)
@@ -74,11 +74,11 @@ class HealthCLI(unittest.TestCase):
         self.assertEqual(scope["variant"], "server")
         self.assertNotIn("desktop.session", checks)
         self.assertEqual(checks["configuration.links"]["status"], "fail")
-        scope, checks = self.report("git")
+        scope, checks = self.report("git", "--variant", "desktop")
         self.assertEqual(scope["modules"], ["git"])
         self.assertNotIn("services.system", checks)
         self.assertFalse(self.state.exists())
-        self.assertIn("Configuration", self.cli("--health", "git").stdout)
+        self.assertIn("Configuration", self.cli("--health", "git", "--variant", "desktop").stdout)
 
     def test_stale_selection_and_broken_link_preserved(self):
         self.state.parent.mkdir(parents=True)
@@ -104,7 +104,7 @@ class HealthCLI(unittest.TestCase):
 
     def test_conflicting_modes(self):
         for args in [("--json",), ("--health", "--sync"), ("--health", "-i"),
-                     ("--health", "--profile", "generic", "git"), ("--health", "--sync"),
+                     ("--health", "--profile", "silentmary", "git"), ("--health", "--sync"),
                      ("--health", "unknown")]:
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args).returncode, 2)

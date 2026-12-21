@@ -7,9 +7,9 @@ from common import cmd, HOME, install, note, profile_home, repair, sync
 
 
 def run():
-    for name in ("generic", "dutchman"):
+    for name in ("silentmary", "dutchman"):
         profile_home(name, repair)
-    install("bash", "nvim", "--configs-only")
+    install("--variant", "generic", "bash", "nvim", "--configs-only")
     with tempfile.TemporaryDirectory() as tmp:
         updates(Path(tmp))
     note("Manual repair, trust checks, pending actions, divergence and interrupted sync verified")

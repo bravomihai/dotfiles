@@ -30,7 +30,7 @@ class InstallerTests(unittest.TestCase):
         return proc.stdout + proc.stderr
 
     def test_isolated_module(self):
-        self.cli("kitty", "--configs-only")
+        self.cli("--variant", "generic", "kitty", "--configs-only")
         self.assertTrue((self.home/".config/kitty/kitty.conf").is_symlink())
         self.assertFalse((self.home/".config/hypr").exists())
         self.assertIn("Already up to date", self.cli("--diff", "--dry-run", "--configs-only"))
@@ -42,7 +42,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(list(plan.modules).count("rofi"), 1)
 
     def test_restore_hidden_menu_on_parent_reactivation(self):
-        self.cli("waybar", "-i", "--configs-only", answers="6\n\ny\n")
+        self.cli("--variant", "generic", "waybar", "-i", "--configs-only", answers="6\n\ny\n")
         output = self.cli("waybar", "-i", "--configs-only", "--dry-run", answers="6\n\n")
         self.assertIn("[+] networkmanager-dmenu", output)
 
@@ -73,13 +73,13 @@ class InstallerTests(unittest.TestCase):
 
     def test_sync_rejects_unsaved_and_conflicting_args(self):
         self.assertIn("No saved selection", self.cli("--sync", status=2))
-        self.cli("kitty", "--configs-only")
+        self.cli("--variant", "generic", "kitty", "--configs-only")
         self.assertIn("Not in saved selection", self.cli("--sync", "nvim", status=2))
         for args in [("-i",), ("--profile", "blackpearl"), ("--variant", "desktop"), ("--diff",)]:
             self.cli("--sync", *args, status=2)
 
     def test_background_sync_refreshes_only_unedited_generated_files(self):
-        self.cli("nvim", "--configs-only")
+        self.cli("--variant", "generic", "nvim", "--configs-only")
         self.env["DOTFILES_AUTO_SYNC"] = "1"
         state = self.home / ".local/state/dotfiles/selection.json"
         saved = json.loads(state.read_text())
@@ -94,7 +94,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(path.read_text(), "custom")
 
     def test_sync_protects_manual_edits(self):
-        self.cli("nvim", "--configs-only")
+        self.cli("--variant", "generic", "nvim", "--configs-only")
         path = self.home/".config/nvim/dotfiles_options.lua"
         old = path.read_bytes()
         path.write_text("custom")
@@ -151,7 +151,7 @@ class InstallerTests(unittest.TestCase):
             resolve(specs, ["one"], "generic")
 
     def test_sync_gtk_user_preferences_are_scoped(self):
-        self.cli("gtk", "kitty", "--configs-only")
+        self.cli("--variant", "generic", "gtk", "kitty", "--configs-only")
         def setting(*args):
             return subprocess.check_output(["gsettings", args[0], "org.gnome.desktop.interface", *args[1:]],
                                            env=self.env, text=True).strip()
@@ -173,11 +173,11 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_cancel(self):
-        self.cli("nvim", "-i", "--configs-only", answers="\nn\n", status=1)
+        self.cli("--variant", "generic", "nvim", "-i", "--configs-only", answers="\nn\n", status=1)
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_single_feature(self):
-        self.cli("nvim", "-i", "--configs-only", answers="n\n1\n\ny\n")
+        self.cli("--variant", "generic", "nvim", "-i", "--configs-only", answers="n\n1\n\ny\n")
         settings = (self.home/".config/nvim/dotfiles_options.lua").read_text()
         self.assertIn('["python"] = true', settings)
         self.assertIn('["cpp"] = false', settings)
@@ -187,7 +187,7 @@ class InstallerTests(unittest.TestCase):
     def test_backup_reapply_and_detach(self):
         rc = self.home/".bashrc"
         rc.write_text("custom")
-        self.cli("bash", "--configs-only", answers="y\n")
+        self.cli("--variant", "generic", "bash", "--configs-only", answers="y\n")
         self.assertTrue(rc.is_symlink())
         self.cli("bash", "--configs-only")
         self.assertEqual([x.read_text() for x in self.home.glob(".local/state/dotfiles/backups/*/files/.bashrc")], ["custom"])
@@ -207,7 +207,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_no_indirect_writes(self):
         (self.home/".config").symlink_to(self.home)
-        self.assertIn("indirect", self.cli("kitty", "--configs-only", status=1))
+        self.assertIn("indirect", self.cli("--variant", "generic", "kitty", "--configs-only", status=1))
 
     def test_desktop_only(self):
         self.assertIn("unavailable", self.cli("openrgb", "--variant", "laptop", "--dry-run", status=1))
@@ -229,7 +229,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn("config ok", p.stdout + p.stderr)
 
     def test_profiles(self):
-        for profile, variant in [("generic", "generic"), ("silentmary", "laptop"), ("blackpearl", "desktop")]:
+        for profile, variant in [("silentmary", "laptop"), ("blackpearl", "desktop")]:
             with self.subTest(profile=profile):
                 self.cli("--profile", profile, "--configs-only", answers="\n\n\n\ny\n")
                 self.cli("--diff", "--dry-run", "--configs-only")
@@ -244,12 +244,12 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
 
     def test_minimal(self):
-        self.cli("hyprland", "-i", "--configs-only", answers="n\n\ny\n")
+        self.cli("--variant", "generic", "hyprland", "-i", "--configs-only", answers="n\n\ny\n")
         self.assertFalse((self.home/".config/waybar").exists())
         self.verify_hypr()
 
     def test_waybar_indicator_only_and_replay(self):
-        self.cli("waybar", "-i", "--configs-only", answers="n\n6\n\ny\n")
+        self.cli("--variant", "generic", "waybar", "-i", "--configs-only", answers="n\n6\n\ny\n")
         bar = json.loads((self.home/".config/waybar/layout.jsonc").read_text())
         self.assertEqual(bar["modules-right"], ["network"])
         self.assertNotIn("on-click", bar["network"])
@@ -278,7 +278,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(bar["modules-right"], ["cpu", "memory", "custom/gpu", "tray"])
 
     def test_legacy_waybar_selection(self):
-        self.cli("waybar", "--configs-only")
+        self.cli("--variant", "generic", "waybar", "--configs-only")
         state = self.home/".local/state/dotfiles/selection.json"
         old = json.loads(state.read_text())
         old.pop("version")
@@ -288,7 +288,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("Still required", self.cli("--remove", "rofi", status=1))
 
     def test_dependency_removal_guard(self):
-        self.cli("waybar", "--configs-only")
+        self.cli("--variant", "generic", "waybar", "--configs-only")
         self.assertIn("Still required", self.cli("--remove", "rofi", status=1))
         self.assertTrue((self.home/".config/rofi/config.rasi").is_symlink())
 
@@ -298,7 +298,7 @@ class InstallerTests(unittest.TestCase):
         previous.write_text("original")
         rc = self.home/".bashrc"
         rc.symlink_to("../" + self.home.name + "/old-repo/bashrc")
-        self.cli("bash", "--configs-only", answers="y\n")
+        self.cli("--variant", "generic", "bash", "--configs-only", answers="y\n")
         saved = next(self.home.glob(".local/state/dotfiles/backups/*/files/.bashrc"))
         self.assertTrue(saved.samefile(previous))
         self.assertEqual(previous.read_text(), "original")
@@ -310,11 +310,50 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("waybar", plan.packages)
         self.assertFalse(plan.system or plan.services or plan.extra)
 
-    def test_menu_default_profile(self):
-        profiles = sorted(p.stem for p in (ROOT / "profiles").glob("*.toml"))
-        self.cli("--configs-only", answers=f"{profiles.index('generic') + 1}\n\n\n\n\ny\n")
-        self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
-        self.assertFalse((self.home/".config/openrgb").exists())
+    def test_first_run_prompts_without_defaults(self):
+        for args in [(), ("bash",)]:
+            out = self.cli(*args, "--configs-only", answers="\nq\n", status=1)
+            self.assertNotIn("[x]", out)
+            self.assertNotIn("Suggested", out)
+            self.assertEqual(out.count("generic · variant"), 2)
+            self.assertEqual(out.count("blackpearl (desktop) · profile"), 0 if args else 2)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_explicit_variant_and_saved_selection(self):
+        self.cli("--profile", "dutchman", "--configs-only", answers="\ny\n")
+        out = self.cli("--variant", "generic", "--configs-only", answers="1\n\ny\n")
+        self.assertIn("Variant: generic", out)
+        state = self.home / ".local/state/dotfiles/selection.json"
+        saved = json.loads(state.read_text())
+        self.assertIsNone(saved["profile"])
+        self.assertEqual(saved["variant"], "generic")
+        self.assertEqual(saved["roots"], ["autosync"])
+        self.assertNotIn("profile", tomllib.loads((self.home / ".config/dotfiles/config.toml").read_text()))
+        out = self.cli("--configs-only", "--dry-run", answers="\n")
+        self.assertIn("Variant: generic", out)
+        self.assertIn("[x] autosync", out)
+        self.assertNotIn("Profile or variant", out)
+        self.cli("--profile", "generic", "--dry-run", status=2)
+
+    def test_retired_profile_keeps_variant_and_skips_retired_modules(self):
+        self.cli("--variant", "generic", "bash", "--configs-only")
+        state = self.home / ".local/state/dotfiles/selection.json"
+        old = json.loads(state.read_text())
+        old.update(profile="generic", roots=["bash", "retired"], preferences={"retired": ["old"]})
+        old["options"]["retired"] = []
+        state.write_text(json.dumps(old))
+        config = self.home / ".config/dotfiles/config.toml"
+        config.write_text('profile = "generic"\n' + config.read_text())
+        self.assertIn("retired", self.cli("--sync"))
+        self.assertTrue((self.home / ".bashrc").is_symlink())
+        self.assertNotIn("profile", tomllib.loads(config.read_text()))
+        self.cli("--configs-only", answers="\ny\n")
+        saved = json.loads(state.read_text())
+        self.assertEqual(saved["roots"], ["bash"])
+        self.assertIsNone(saved["profile"])
+        self.assertEqual(saved["variant"], "generic")
+        self.assertNotIn("retired", saved["options"])
+        self.assertNotIn("retired", saved["preferences"])
 
     @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen needed")
     def test_autosync_trusts_only_keys_the_user_lists(self):
@@ -322,9 +361,9 @@ class InstallerTests(unittest.TestCase):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.home / "key"], check=True)
         # A signing key in the Git config is never copied in: the list is the user's to fill.
         (self.home / ".gitconfig").write_text(f"[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = {self.home}/key.pub\n")
-        self.assertIn("Auto-sync needs a trusted key", self.cli("autosync", "--configs-only", "--dry-run"))
+        self.assertIn("Auto-sync needs a trusted key", self.cli("--variant", "generic", "autosync", "--configs-only", "--dry-run"))
         self.assertFalse(signers.exists())
-        out = self.cli("autosync", "--configs-only")
+        out = self.cli("--variant", "generic", "autosync", "--configs-only")
         self.assertIn(f"Create {signers}", out)
         self.assertIn("Auto-sync needs a trusted key", out)
         header = signers.read_text()
@@ -341,18 +380,18 @@ class InstallerTests(unittest.TestCase):
 
     def test_machine_config_holds_the_profile(self):
         config = self.home / ".config/dotfiles/config.toml"
-        self.cli("--profile", "generic", "--configs-only", "--dry-run", answers="\n\n\n\n")
+        self.cli("--profile", "blackpearl", "--configs-only", "--dry-run", answers="\n\n\n\n")
         self.assertFalse(config.exists())
-        self.cli("--profile", "generic", "--configs-only", answers="\n\n\n\ny\n")
+        self.cli("--profile", "blackpearl", "--configs-only", answers="\n\n\n\ny\n")
         data = tomllib.loads(config.read_text())
-        self.assertEqual(data["profile"], "generic")
+        self.assertEqual(data["profile"], "blackpearl")
         self.assertEqual(set(data["autosync"]), {"enabled", "remote", "branch", "notify"})
-        self.assertIn("Profile: generic (from", self.cli("--configs-only", "--dry-run", answers="\n\n\n\n"))
+        self.assertIn("Profile: blackpearl (from", self.cli("--configs-only", "--dry-run", answers="\n\n\n\n"))
         # The file is the machine's: a hand edit wins on the next run, and --profile rewrites it.
-        config.write_text(config.read_text().replace('"generic"', '"silentmary"'))
+        config.write_text(config.read_text().replace('"blackpearl"', '"silentmary"'))
         self.assertIn("Profile: silentmary (from", self.cli("--configs-only", "--dry-run", answers="\n\n\n\n"))
-        self.cli("--profile", "generic", "--configs-only", answers="\n\n\n\ny\n")
-        self.assertEqual(tomllib.loads(config.read_text())["profile"], "generic")
+        self.cli("--profile", "blackpearl", "--configs-only", answers="\n\n\n\ny\n")
+        self.assertEqual(tomllib.loads(config.read_text())["profile"], "blackpearl")
         config.write_text(config.read_text().replace("enabled = true", "enabled = false"))
         self.assertIn("Auto-sync is off", self.cli("autosync", "--configs-only", "--dry-run"))
         config.write_text("profile = 3\n")
@@ -428,7 +467,7 @@ class RestoreTests(unittest.TestCase):
     def test_restore_undoes_latest_run(self):
         rc = self.home/".bashrc"
         rc.write_text("mine")
-        self.cli("bash", "--configs-only", answers="y\n")
+        self.cli("--variant", "generic", "bash", "--configs-only", answers="y\n")
         self.assertTrue(rc.is_symlink())
         self.assertIn("1 replaced", self.cli("--restore", "--list"))
         preview = self.cli("--restore", "--dry-run")
@@ -441,7 +480,7 @@ class RestoreTests(unittest.TestCase):
         self.assertIn("Nothing to restore", self.cli("--restore"))
 
     def test_restore_keeps_later_edits(self):
-        self.cli("kitty", "--configs-only")
+        self.cli("--variant", "generic", "kitty", "--configs-only")
         conf = self.home/".config/kitty/kitty.conf"
         conf.unlink()
         conf.write_text("edited by hand")
@@ -450,7 +489,7 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(conf.read_text(), "edited by hand")
 
     def test_pick_by_timestamp_and_names_sort_by_time(self):
-        self.cli("bash", "--configs-only")
+        self.cli("--variant", "generic", "bash", "--configs-only")
         self.cli("kitty", "--configs-only")
         first, second = self.backups()
         stamp = first.name.split("-")[1]
@@ -461,7 +500,7 @@ class RestoreTests(unittest.TestCase):
 
     def test_xdg_state_home(self):
         self.env["XDG_STATE_HOME"] = str(self.home/"state")
-        self.cli("bash", "--configs-only")
+        self.cli("--variant", "generic", "bash", "--configs-only")
         self.assertTrue((self.home/"state/dotfiles/selection.json").is_file())
         self.assertTrue(list((self.home/"state/dotfiles/backups").glob("install-*/manifest.json")))
         self.assertFalse((self.home/".local/state").exists())
@@ -478,7 +517,7 @@ class DiffTests(unittest.TestCase):
         return resolve(catalog(), list(modules), "generic")
 
     def test_noninteractive_diff_prints_and_exits_1(self):
-        self.cli("kitty", "--configs-only")
+        self.cli("--variant", "generic", "kitty", "--configs-only")
         conf = self.home/".config/kitty/kitty.conf"
         conf.unlink()
         conf.write_text("font_size 99\n")
@@ -559,7 +598,7 @@ class AppRemovalTests(unittest.TestCase):
     cli = InstallerTests.cli
 
     def test_saved_selection_forgets_deleted_modules(self):
-        self.cli("bash", "--configs-only")
+        self.cli("--variant", "generic", "bash", "--configs-only")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
         data["roots"].append("chatgpt")
@@ -567,6 +606,22 @@ class AppRemovalTests(unittest.TestCase):
         state.write_text(json.dumps(data))
         out = self.cli("--diff", "--dry-run", "--configs-only")
         self.assertIn("dropped from the saved selection: chatgpt", out)
+
+    def test_saved_firewall_and_tailscale_drop_out_without_teardown(self):
+        self.cli("--variant", "server", "bash", "--configs-only")
+        state = self.home/".local/state/dotfiles/selection.json"
+        data = json.loads(state.read_text())
+        data.update(roots=data["roots"] + ["firewall", "tailscale"], profile="dutchman")
+        data["options"].update(firewall=[], tailscale=[])
+        state.write_text(json.dumps(data))
+        out = self.cli("--sync")
+        self.assertIn("firewall", out)
+        self.assertIn("tailscale", out)
+        self.assertNotRegex(out, r"(?i)disable|uninstall|remov")
+        self.assertTrue((self.home / ".bashrc").is_symlink())
+        # The next interactive run saves the selection without them.
+        self.cli("--configs-only", answers="\ny\n")
+        self.assertEqual(json.loads(state.read_text())["roots"], ["bash"])
 
 
 class GitModuleTests(unittest.TestCase):
@@ -598,6 +653,26 @@ class RetiredDesignTests(unittest.TestCase):
                 text = path.read_text(errors="replace")
                 with self.subTest(path=path.relative_to(ROOT)):
                     self.assertNotRegex(text, r"local\.(sh|lua|conf|toml)|\.gitconfig\.local|local_files")
+
+    def test_nothing_picks_a_profile_or_variant_for_the_user(self):
+        # Profiles are chosen, never mapped from a hostname or guessed from the hardware.
+        self.assertFalse((ROOT / "hosts").exists())
+        self.assertFalse((ROOT / "installer/hosts.py").exists())
+        self.assertFalse((ROOT / "profiles/generic.toml").exists())
+        for path in (ROOT / "installer").glob("*.py"):
+            text = path.read_text()
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r"platform\.node|gethostname|chassis|power_supply|DOTFILES_HOST|[Ss]uggest")
+
+    def test_removed_modules_stay_removed_and_nothing_tears_down(self):
+        self.assertFalse({"firewall", "tailscale"} & catalog().keys())
+        self.assertFalse((ROOT / "modules/firewall").exists() or (ROOT / "modules/tailscale").exists())
+        # Leaving a module never uninstalls packages, stops or disables services, or deletes /etc files.
+        for path in (ROOT / "installer").glob("*.py"):
+            text = path.read_text()
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r'"(disable|stop|mask)"|pacman", "-R|"(remove|purge|autoremove)"|rpm", "-e')
+
 
 class AppearanceSplitTests(unittest.TestCase):
     def test_hyprland_starts_waybar_without_its_look(self):

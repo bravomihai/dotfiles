@@ -22,7 +22,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       # The lab's host packages come from the Testing module, the same list ./tests/lab checks.
-      - run: sudo apt-get update -qq && yes | ./install.sh testing
+      - run: sudo apt-get update -qq && yes | ./install.sh --variant generic testing
       # The runner context isn't available in job-level env, only in steps.
       - run: tests/lab -d ${{ matrix.distro }}
         env:

@@ -1,2 +1,0 @@
-# A machine named desktop (or DOTFILES_HOST=desktop) starts with this profile on its first run.
-profile = "blackpearl"

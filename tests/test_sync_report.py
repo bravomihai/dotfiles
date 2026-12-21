@@ -65,8 +65,7 @@ class SyncReportTests(unittest.TestCase):
     def test_noninteractive_conflict_and_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp + "/state", XDG_CONFIG_HOME=tmp + "/.config",
-                       DOTFILES_HOST="no-mapping")
+            env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp + "/state", XDG_CONFIG_HOME=tmp + "/.config")
             state = home / "state/dotfiles/selection.json"
             state.parent.mkdir(parents=True)
             saved = dict(version=4, variant="generic", roots=["bash"], options={"bash": []})

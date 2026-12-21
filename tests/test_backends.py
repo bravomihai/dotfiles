@@ -203,14 +203,14 @@ class CoreAndViewTests(unittest.TestCase):
         from catalog import substitute
         items = catalog()
         self.use(self.index | {"sway", "waybar", "qt6ct", "mako-notifier", "rofi"})
-        wanted = tomllib.loads((ROOT / "profiles/generic.toml").read_text())["modules"]
-        roots = substitute(wanted, lambda key: main.usable(items, key, "generic"), items)
-        roots = [r for r in roots if main.usable(items, r, "generic")]
+        wanted = tomllib.loads((ROOT / "profiles/silentmary.toml").read_text())["modules"]
+        roots = substitute(wanted, lambda key: main.usable(items, key, "laptop"), items)
+        roots = [r for r in roots if main.usable(items, r, "laptop")]
         self.assertIn("sway", roots)
         self.assertNotIn("hyprland", roots)
         self.assertNotIn("hypr-look", roots)
         self.use(self.index | {"sway", "hyprland"})
-        self.assertNotIn("sway", substitute(wanted, lambda key: main.usable(items, key, "generic"), items))
+        self.assertNotIn("sway", substitute(wanted, lambda key: main.usable(items, key, "laptop"), items))
 
     def test_device_gated_module_hides_without_the_device(self):
         from catalog import available
