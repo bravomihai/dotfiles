@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VM layer (DESIGN.md §9): boot a cloud image with cloud-init, do a real install of the
-# dutchman profile, then verify services, --check and --doctor after reboot.
+# dutchman profile, then verify services, --check and --health after reboot.
 # Needs qemu-system-x86_64, qemu-img, cloud-localds (cloud-image-utils), ssh and /dev/kvm.
 # Usage: tests/vm.sh debian|arch   (downloads the image into $VM_CACHE, default ~/.cache/dotfiles-vm)
 set -euo pipefail
@@ -62,7 +62,7 @@ ssh_vm 'cd dotfiles && DOTFILES_HOST=vm python3 -' <<'PY'
 import json
 import subprocess
 
-run = subprocess.run(["./install.sh", "--doctor", "--json"], capture_output=True, text=True, timeout=90)
+run = subprocess.run(["./install.sh", "--health", "--json"], capture_output=True, text=True, timeout=90)
 assert run.returncode in (0, 1), run.stderr
 report = json.loads(run.stdout)
 assert run.returncode == int(report["status"] == "fail")

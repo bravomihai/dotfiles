@@ -1,4 +1,4 @@
-"""Doctor CLI contract and isolated probes, independent of the test host's desktop."""
+"""Health CLI contract and isolated probes, independent of the test host's desktop."""
 import json
 import os
 from pathlib import Path
@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
-import doctor
-import doctor_boot
+import health
+import health_boot
 import initramfs
 from catalog import Plan
 
 
-class DoctorCLI(unittest.TestCase):
+class HealthCLI(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -38,7 +38,7 @@ class DoctorCLI(unittest.TestCase):
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=40, start_new_session=True)
 
     def report(self, *args):
-        proc = self.cli("--doctor", "--json", *args)
+        proc = self.cli("--health", "--json", *args)
         self.assertIn(proc.returncode, (0, 1), proc.stderr)
         result = json.loads(proc.stdout)
         self.assertEqual(result["schema_version"], 1)
@@ -65,7 +65,7 @@ class DoctorCLI(unittest.TestCase):
         self.assertEqual(scope["modules"], ["git"])
         self.assertNotIn("services.system", checks)
         self.assertFalse(self.state.exists())
-        self.assertIn("Configuration", self.cli("--doctor", "git").stdout)
+        self.assertIn("Configuration", self.cli("--health", "git").stdout)
 
     def test_stale_selection_and_broken_link_preserved(self):
         self.state.parent.mkdir(parents=True)
@@ -90,9 +90,9 @@ class DoctorCLI(unittest.TestCase):
         self.assertEqual(self.state.read_text(), "{")
 
     def test_conflicting_modes(self):
-        for args in [("--json",), ("--doctor", "--sync"), ("--doctor", "-i"),
-                     ("--doctor", "--profile", "generic", "git"), ("--doctor", "--check"),
-                     ("--doctor", "unknown")]:
+        for args in [("--json",), ("--health", "--sync"), ("--health", "-i"),
+                     ("--health", "--profile", "generic", "git"), ("--health", "--check"),
+                     ("--health", "unknown")]:
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args).returncode, 2)
 
@@ -104,40 +104,40 @@ class Probes(unittest.TestCase):
         start = "Started Apply the OpenRGB profile in the initramfs.\n"
         for log, status in [(first + second + start, "ok"), (start + first + second, "fail"),
                             (first + start, "skip"), (first + second, "skip")]:
-            r = doctor.Report()
-            doctor_boot.journal(r, log + "Profile loaded successfully", "i2c_i801")
+            r = health.Report()
+            health_boot.journal(r, log + "Profile loaded successfully", "i2c_i801")
             self.assertEqual(r.checks[0]["status"], status)
             self.assertEqual(r.checks[1]["status"], "ok")
 
     def test_private_and_incomplete_image(self):
-        r = doctor.Report()
+        r = health.Report()
         tool = initramfs.TOOLS[0]
-        with patch("doctor_boot.image_path", side_effect=PermissionError):
-            doctor_boot.image(r, tool, "i2c_i801", self.fail)
+        with patch("health_boot.image_path", side_effect=PermissionError):
+            health_boot.image(r, tool, "i2c_i801", self.fail)
         self.assertEqual(r.checks[-1]["status"], "skip")
-        with patch("doctor_boot.image_path", return_value=Path(__file__)):
-            doctor_boot.image(r, tool, "i2c_i801", lambda *a, **kw: "usr/bin/openrgb")
+        with patch("health_boot.image_path", return_value=Path(__file__)):
+            health_boot.image(r, tool, "i2c_i801", lambda *a, **kw: "usr/bin/openrgb")
         self.assertEqual(r.checks[-1]["status"], "warn")
         self.assertIn("i2c_dev", r.checks[-1]["message"])
 
     def test_nvim_only_enabled_features(self):
         plan = Plan("server", modules={"nvim": ["python"]})
-        r = doctor.Report()
-        with patch("doctor.query", return_value="missing"), patch("doctor.shutil.which", return_value=None):
-            doctor.development(r, plan)
+        r = health.Report()
+        with patch("health.query", return_value="missing"), patch("health.shutil.which", return_value=None):
+            health.development(r, plan)
         self.assertEqual(r.checks[0]["status"], "fail")
         self.assertIn("pyright-langserver", r.checks[1]["message"])
         self.assertNotIn("clangd", r.checks[1]["message"])
 
     def test_timer_must_be_enabled_and_active(self):
-        r = doctor.Report()
-        with patch("doctor.query", side_effect=["", None, "active"]):
-            doctor.services(r, Plan("server", user_services={"dotfiles-sync.timer"}), True)
+        r = health.Report()
+        with patch("health.query", side_effect=["", None, "active"]):
+            health.services(r, Plan("server", user_services={"dotfiles-sync.timer"}), True)
         self.assertEqual(r.checks[0]["status"], "fail")
 
     def test_no_session_no_display_probe(self):
-        r = doctor.Report()
-        with patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": ""}), patch("doctor.query") as probe:
-            doctor.desktop(r, Plan("generic", modules={"hyprland": []}))
+        r = health.Report()
+        with patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": ""}), patch("health.query") as probe:
+            health.desktop(r, Plan("generic", modules={"hyprland": []}))
         probe.assert_not_called()
         self.assertEqual(r.checks[0]["status"], "skip")

@@ -232,15 +232,15 @@ Without a host file the menu remembers the previous selection. On first use it s
 
 ## Diagnose an installation
 
-Use `./install.sh --check` to see what the installer would change. Use `./install.sh --doctor` to check whether the selected setup works. A machine can pass `--check` and still have a Neovim build that lacks `vim.pack.add`, an inactive timer or a monitor that Hyprland did not detect.
+Use `./install.sh --check` to see what the installer would change. Use `./install.sh --health` to check whether the selected setup works. A machine can pass `--check` and still have a Neovim build that lacks `vim.pack.add`, an inactive timer or a monitor that Hyprland did not detect.
 
 | Command | What it inspects |
 | --- | --- |
-| `./install.sh --doctor` | The last applied selection. On a new machine it uses the host mapping if present, otherwise it reports basic system health. |
-| `./install.sh --doctor --profile blackpearl` | The named profile’s defaults, including matching host overrides. Substitute `silentmary`, `dutchman`, `generic` or a custom profile. |
-| `./install.sh --doctor nvim` | Neovim and its dependencies, including the language servers selected for the current variant. |
-| `./install.sh --doctor waybar --variant laptop` | A module for a specific variant. Saved features for that variant take precedence over defaults. |
-| `./install.sh --doctor --json` | The report as a single JSON document for scripts and VM tests. You can also add `--json` to the scoped commands above. |
+| `./install.sh --health` | The last applied selection. On a new machine it uses the host mapping if present, otherwise it reports basic system health. |
+| `./install.sh --health --profile blackpearl` | The named profile’s defaults, including matching host overrides. Substitute `silentmary`, `dutchman`, `generic` or a custom profile. |
+| `./install.sh --health nvim` | Neovim and its dependencies, including the language servers selected for the current variant. |
+| `./install.sh --health waybar --variant laptop` | A module for a specific variant. Saved features for that variant take precedence over defaults. |
+| `./install.sh --health --json` | The report as a single JSON document for scripts and VM tests. You can also add `--json` to the scoped commands above. |
 
 Run it as your usual user. It never prompts for sudo, installs packages, starts services, fetches Git updates or applies fixes. It checks the local package database, managed links, generated settings, system files, failed units, enabled timers and group membership. The selected modules determine which additional checks run.
 
@@ -316,7 +316,7 @@ Tests use temporary home directories, real Stow and, if installed, Hyprland's co
 docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
 docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
 tests/boot-openrgb.sh /path/to/vmlinuz-linux /path/to/test.img              # boot the matching Arch test pair in KVM
-tests/vm.sh debian                                                          # dutchman install, reboot, --check and --doctor in KVM
+tests/vm.sh debian                                                          # dutchman install, reboot, --check and --health in KVM
 ```
 
 

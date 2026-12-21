@@ -11,7 +11,7 @@ import subprocess
 
 import autosync
 import bootstrap
-import doctor_boot
+import health_boot
 import preferences
 from apply import guard, link_matches, missing_groups
 from catalog import ROOT
@@ -207,7 +207,7 @@ def inspect(report, plan, home, backend, inventory, scoped):
         report.attempt("desktop.session", desktop, plan)
     report.attempt("development.tools", development, plan)
     if "openrgb" in plan.modules:
-        report.attempt("boot.openrgb", doctor_boot.inspect, query)
+        report.attempt("boot.openrgb", health_boot.inspect, query)
     if "autosync" in plan.modules:
         report.attempt("automation.git", automation, home)
 

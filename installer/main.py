@@ -85,13 +85,13 @@ def main():
     mode.add_argument("--adopt", metavar="PATH", help="copy ~/PATH into a new module and link it back (never commits)")
     mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
-    mode.add_argument("--doctor", action="store_true", help="diagnose the installation without changing it")
-    parser.add_argument("--json", action="store_true", help="machine-readable --doctor report")
+    mode.add_argument("--health", action="store_true", help="diagnose the installation without changing it")
+    parser.add_argument("--json", action="store_true", help="machine-readable --health report")
     args = parser.parse_intermixed_args()
-    if args.doctor:
-        return doctor_command(args, items, profiles, parser)
+    if args.health:
+        return health_command(args, items, profiles, parser)
     if args.json:
-        parser.error("--json requires --doctor")
+        parser.error("--json requires --health")
     if args.sync:
         if args.interactive or args.variant or args.profile:
             parser.error("--sync uses the saved selection and variant. Omit -i, --variant and --profile.")
@@ -155,19 +155,19 @@ def load_selection(state, profiles, items):
     return previous, gone
 
 
-def doctor_command(args, items, profiles, parser):
-    import doctor
+def health_command(args, items, profiles, parser):
+    import health
     if args.interactive or args.dry_run or args.list or args.configs_only:
-        parser.error("--doctor is a read-only mode. Omit -i, --dry-run, --list and --configs-only.")
+        parser.error("--health is a read-only mode. Omit -i, --dry-run, --list and --configs-only.")
     if args.profile and (args.variant or args.modules):
-        parser.error("--doctor accepts a profile or individual modules")
+        parser.error("--health accepts a profile or individual modules")
     if args.variant and not args.modules:
-        parser.error("--doctor --variant requires module names")
+        parser.error("--health --variant requires module names")
     if unknown := set(args.modules) - items.keys():
         parser.error("unknown modules: " + ", ".join(sorted(unknown)))
-    report = doctor.Report()
+    report = health.Report()
     backend = bootstrap.detect()
-    inventory = doctor.machine(report, backend)
+    inventory = health.machine(report, backend)
     catalog_module.BACKEND = backend.name if backend else "none"
     if inventory:
         catalog_module.INSTALLABLE = lambda pkg, names: bootstrap.installable(backend, pkg, names, *inventory)
@@ -199,7 +199,7 @@ def doctor_command(args, items, profiles, parser):
             else:
                 report.add("system.scope", "skip", "No saved installation or host mapping.",
                            "Pass --profile NAME or a module to inspect its defaults.")
-                report.attempt("services.units", doctor.services, catalog_module.Plan("generic"), False)
+                report.attempt("services.units", health.services, catalog_module.Plan("generic"), False)
                 return report.finish(args.json)
         if host and host.profile != profile:
             host = None
@@ -237,7 +237,7 @@ def doctor_command(args, items, profiles, parser):
             if stale:
                 report.add("system.options", "warn", "Unavailable saved options " + ", ".join(stale),
                            "Review the module features in ./install.sh.")
-        doctor.inspect(report, plan, home, backend, inventory, scoped)
+        health.inspect(report, plan, home, backend, inventory, scoped)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
         report.add("system.plan", "fail", f"Cannot resolve the selected modules ({error}).",
                    "Review the profile, host mapping and variant with ./install.sh --dry-run.")
