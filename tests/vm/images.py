@@ -11,10 +11,11 @@ IMAGES = {
         "Arch-Linux-x86_64-cloudimg.qcow2",
         "https://geo.mirror.pkgbuild.com/images/v20261215.640028/Arch-Linux-x86_64-cloudimg.qcow2",
         "3de1de012f79d1a1f7b06be245563f37074f02502361016419e3dcb35e64cb29"),
+    # "generic", not "genericcloud": the cloud kernel has no display drivers, so no desktop session could start.
     "debian": (
-        "debian-13-genericcloud-amd64.qcow2",
-        "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2",
-        "439392024a2d372cd83d32f115196f3eec70436ae98a5d3adbf3f9232b1b4369"),
+        "debian-13-generic-amd64.qcow2",
+        "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-generic-amd64-20261217-2695.qcow2",
+        "92a8719093c4412930e76414d0a45cda31015dad9a655654a7b30e5aa59ac745"),
     "fedora": (
         "Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
         "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/"
