@@ -329,9 +329,45 @@ Tests use temporary home directories, real Stow and, if installed, Hyprland's co
 ```bash
 docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
 docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
-tests/boot-openrgb.sh /path/to/vmlinuz-linux /path/to/test.img              # boot the matching Arch test pair in KVM
-tests/vm.sh debian                                                          # dutchman install, reboot, --sync and --health in KVM
 ```
+
+### VM lab
+
+`tests/lab` tests the working tree, uncommitted and untracked (not ignored) files included, in disposable KVM guests. Nothing is pushed or deployed, and nothing touches the host's configuration.
+
+```bash
+./tests/lab                          # every scenario on every distribution
+./tests/lab install                  # one scenario everywhere
+./tests/lab -d arch                  # every scenario on one distribution
+./tests/lab desktop -d arch          # one scenario on one distribution
+./tests/lab boot -d fedora --debug   # then a shell in the guest and a private VNC console
+```
+
+That's the whole interface: an optional scenario, `-d`/`--distro` (`arch`, `debian`, `fedora`) and `--debug`, which needs a distribution and a terminal. Images, snapshots, ports, parallelism and cleanup are automatic.
+
+| Scenario | What it proves |
+| --- | --- |
+| `install` | every profile's dry run and diff, a real install of the Pi profile (`DOTFILES_HOST=vm`), reboot, services, `--sync` repairing a removed link, a repeat install that changes nothing, `--health` |
+| `sync` | `--sync` repairing removed links for the generic and Pi profiles; auto-sync against a bare Git remote inside the guest with throwaway keys: unsigned and unknown-key commits refused, a dirty checkout or an edited generated file blocks the update, the interrupted sync is retried after the edit is undone, pending package work is reported, local unpushed work is never overwritten |
+| `recovery` | a personal edit to a managed file: `--diff` shows it, `--sync` refuses to overwrite it, the interactive diff replaces it with a backup, `--restore` puts it back and refuses to clobber a newer edit, `--remove` detaches one module and keeps the others |
+| `desktop` | desktop vs laptop configuration (GPU widget, battery, hardware file), then a real Hyprland session on the virtual display: config errors, monitors, Waybar, GTK and Qt themes, PipeWire, portals, a notification, a Kitty window, graphical health checks and a screenshot |
+| `boot` | builds a real initramfs with the OpenRGB hook in the guest, then boots that kernel and image in a second, diskless QEMU: the CPU's SMBus driver and `i2c_dev` must be live before OpenRGB starts, and OpenRGB must load a synthetic profile (its fake debug motherboard, never your own) |
+
+Coverage by distribution:
+
+| | Arch | Debian 13 | Fedora 45 |
+| --- | --- | --- | --- |
+| install, sync, recovery | full | full | full |
+| desktop | full | configuration only: Hyprland isn't in the installer's package index, the session part is skipped | configuration only, same reason |
+| boot | mkinitcpio, full | initramfs-tools image built and its no-OpenRGB fallback checked; RGB skipped (no OpenRGB package) | dracut, full (OpenRGB 1.0rc2, binary `.orp` profile) |
+
+**Results.** Each run prints a table and writes `~/.cache/dotfiles-vm/reports/<time>/result.json`. Under each distribution and scenario sits `run.log` (every host and guest command), `console.log` (serial), `journal.log`, `installer.log`, `health.json`, and when they apply `desktop.png` and `desktop-debug.txt`. `PASS` means every assertion held. `SKIP` names what this distribution can't do, which is a limitation, not a failure. `FAIL` gives the reason and the log to open. The exit code is 0 when nothing failed, 1 otherwise, 130 when cancelled (Ctrl-C stops every guest and its nested QEMU).
+
+**How it works.** Cloud images are pinned to dated releases and their SHA-256, cached in `~/.cache/dotfiles-vm` (`VM_CACHE` overrides). Each distribution gets one provisioned baseline (cloud-init, a throwaway SSH key, the tools, the frozen tree), and every scenario runs on its own copy-on-write snapshot of it, so scenarios never see each other's changes. SSH forwards to a free localhost port, guests have no shared folders, and the host's SSH agent and config are never used. Guests are marked with a lab-only serial number: scenario code refuses to run anywhere else. Distributions run in parallel as far as CPU and memory allow. Everything temporary is removed at the end, even on failure or Ctrl-C, except the reports.
+
+**Debugging.** With `--debug`, after the scenario (pass or fail) you get an SSH shell in the guest, and the run prints the guest's private VNC socket (`unix:/tmp/lab-…/display`, for example `vncviewer /tmp/lab-…/display`) to watch the desktop. Leaving the shell discards the guest.
+
+Host needs: `/dev/kvm`, `qemu-system-x86_64`, `qemu-img`, `cloud-localds` (cloud-image-utils), `ssh`, `ssh-keygen`, `curl`, `git`, and `cpio` for `boot`. A full run takes about 15 minutes and 4.5 GB of RAM per parallel guest. The same lab runs manually on GitHub Actions (`VM lab` workflow, one job per distribution, reports kept as artifacts).
 
 
 ### Nested features and Waybar

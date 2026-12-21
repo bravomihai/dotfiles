@@ -1,23 +1,32 @@
-name: VM install
+name: VM lab
 
-# Manual only: install dutchman in KVM, reboot, verify sync and inspect health.
+# Manual only: every lab scenario (install, sync, recovery, desktop, boot) in disposable KVM guests.
 on:
   workflow_dispatch:
 
 jobs:
-  vm:
+  lab:
     name: ${{ matrix.distro }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        distro: [debian, arch]
+        distro: [arch, debian, fedora]
+    env:
+      VM_CACHE: ${{ runner.temp }}/dotfiles-vm
     steps:
       - uses: actions/checkout@v6
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
-      - run: tests/vm.sh ${{ matrix.distro }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils cpio
+      - run: tests/lab -d ${{ matrix.distro }}
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-${{ matrix.distro }}
+          path: ${{ env.VM_CACHE }}/reports
+          if-no-files-found: ignore

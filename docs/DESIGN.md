@@ -253,14 +253,13 @@ Use `--diff --dry-run` for read-only inspection. `--sync` verifies the user sett
 
 ```mermaid
 flowchart LR
-    U["pytest<br/>every push"] --> C["containers<br/>archlinux · fedora · debian<br/>--dry-run per profile"]
-    C --> V["QEMU + cloud-init VM<br/>nightly / manual<br/>real install + --sync + --health"]
+    U["unit tests<br/>every push"] --> C["containers<br/>archlinux · fedora · debian<br/>--dry-run per profile"]
+    C --> V["tests/lab: KVM guests<br/>local or manual Actions<br/>install · sync · recovery · desktop · boot"]
     V --> R["real box<br/>hardware only"]
 ```
 
-- GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers: run `pytest tests/` and `./install.sh --profile <p> --dry-run` for every profile valid on that distro.
-- Nightly / `workflow_dispatch`: QEMU VM booted with cloud-init, real install, then `systemctl is-active` for declared services and a sync preview must show no pending actions. Remove a managed link, verify sync repairs it, repeat sync and inspect the health report.
-- Locally: VM snapshots for risky changes (firewall, initramfs).
+- GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers on every push: the unit tests (`unittest`) and `./install.sh --profile <p> --dry-run` for every profile valid on that distro.
+- `tests/lab` (README, "VM lab"): disposable KVM guests from pinned cloud images, one provisioned baseline per distribution and a snapshot per scenario. `install` (real Pi-profile install, reboot, services, sync repair, health), `sync` (signed auto-sync against a guest-local remote), `recovery` (diff, restore, remove), `desktop` (variants, then a real Hyprland session and screenshot where Hyprland is packaged), `boot` (real initramfs booted disklessly: drivers live before OpenRGB, synthetic profile loaded). Runs locally before anything reaches the desktop, and manually on Actions (`vm.yml`).
 
 **Decisions.**
 - Containers can't test systemd or initramfs; that's what the VM layer is for.
@@ -268,7 +267,7 @@ flowchart LR
 
 **Open questions.**
 - aarch64 runners (GitHub's arm64 runners) for the Pi profile, or QEMU emulation?
-- Is the nightly VM worth the Actions minutes, or manual-only?
+- Decided: the VM lab stays manual on Actions (minutes), and is run locally before deploying.
 
 ## 10. Auto-sync by pull
 
@@ -372,7 +371,7 @@ The Pi is blocked on steps 2 and 3.
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
 | Auto-sync signer list | `.allowed_signers` read from the already-trusted `HEAD` | a fetched commit can't add its own key |
-| Nightly VM | manual `workflow_dispatch` only | Actions minutes; Fedora cloud image URL is version-pinned, so VM covers Debian and Arch |
+| VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
 | arm64 CI | not done | Pi profile is tested on the Pi |
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; apps go in a local `~/.config/dotfiles/extra-packages.txt` (`aur:` prefix for AUR) |
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |

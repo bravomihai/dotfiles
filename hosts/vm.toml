@@ -1,2 +1,2 @@
-# Throwaway VMs from tests/vm.sh.
+# Disposable lab guests (tests/lab install): DOTFILES_HOST=vm installs the Pi profile.
 profile = "dutchman"
