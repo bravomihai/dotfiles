@@ -16,6 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+from git_fixture import isolated_git
 from vm import guest, images, runner  # noqa: E402
 
 
@@ -166,13 +167,14 @@ class ArchiveTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name)
+        self.enterContext(isolated_git(Path(tmp.name)))
+        self.repo = Path(tmp.name) / "repo"
+        self.repo.mkdir()
         git(self.repo, "init", "-q")
         (self.repo / ".gitignore").write_text("ignored/\n")
         (self.repo / "tracked").write_text("committed\n")
         git(self.repo, "add", ".")
-        git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
-            "commit", "-qm", "init")
+        git(self.repo, "commit", "-qm", "init")
         patch = mock.patch.object(guest, "ROOT", self.repo)
         patch.start()
         self.addCleanup(patch.stop)

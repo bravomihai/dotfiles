@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "installer"))
 import autosync
 import machine
 import signers
+from git_fixture import isolated_git
 
 
 class DecideTests(unittest.TestCase):
@@ -41,11 +42,7 @@ class SyncTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.env = {**os.environ, "HOME": str(self.tmp), "GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig"),
-                    "GIT_CONFIG_NOSYSTEM": "1", "XDG_CONFIG_HOME": str(self.tmp / "cfg")}
-        patcher = patch.dict(os.environ, self.env, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(isolated_git(self.tmp))
         for name in ("good", "evil"):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.tmp / name], check=True)
         self.git("init", "-q", "--bare", "-b", "main", self.tmp / "origin.git", cwd=self.tmp)
@@ -70,7 +67,7 @@ class SyncTests(unittest.TestCase):
         self.addCleanup(autosync_repo.stop)
 
     def git(self, *args, cwd=None):
-        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *map(str, args)],
+        return subprocess.run(["git", *map(str, args)],
                               cwd=cwd or self.author, check=True, capture_output=True, text=True)
 
     def commit(self, key, message):
@@ -91,7 +88,7 @@ class SyncTests(unittest.TestCase):
         # Exercise the isolated interpreter exactly as systemd does, without touching a real remote.
         shutil.copytree(ROOT / "installer", self.machine / "installer")
         proc = subprocess.run([sys.executable, "-IB", self.machine / "installer/autosync.py"],
-                              capture_output=True, text=True, env=self.env)
+                              capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("up to date", proc.stdout)
 
@@ -228,10 +225,11 @@ class SignerListTests(unittest.TestCase):
 class BranchDefaultTests(unittest.TestCase):
     def test_follows_the_checkout_upstream_else_stable(self):
         with tempfile.TemporaryDirectory() as tmp:
+            self.enterContext(isolated_git(Path(tmp)))
             repo = Path(tmp) / "repo"
             run = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
             run("init", "-q", "-b", "main", str(repo), cwd=tmp)
             self.assertEqual(machine.checkout_defaults(repo), {"remote": "origin", "branch": "stable"})
-            run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+            run("commit", "-q", "--allow-empty", "-m", "x")
             run("clone", "-q", str(repo), str(Path(tmp) / "clone"), cwd=tmp)
             self.assertEqual(machine.checkout_defaults(Path(tmp) / "clone"), {"remote": "origin", "branch": "main"})
