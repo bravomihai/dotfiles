@@ -27,8 +27,11 @@ class DryRunTests(unittest.TestCase):
                     text=True, timeout=30, start_new_session=True)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertIn("Variant:", proc.stdout)
-                # gsettings' keyfile backend may create empty dirs on read; nothing else may appear.
-                written = [p for p in Path(home).rglob("*") if not p.is_dir() or p.is_symlink()]
+                # gsettings' keyfile backend may create empty dirs on read. An unprivileged dnf5 query caches
+                # repository metadata in ~/.cache/libdnf5 and logs to $XDG_STATE_HOME/dnf5.log. Nothing else may appear.
+                dnf_cache, dnf_log = Path(home, ".cache/libdnf5"), Path(home, ".local/state/dnf5.log")
+                written = [p for p in Path(home).rglob("*")
+                           if (not p.is_dir() or p.is_symlink()) and not p.is_relative_to(dnf_cache) and p != dnf_log]
                 self.assertEqual(written, [], f"{profile} dry run wrote to HOME")
 
 
