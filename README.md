@@ -72,7 +72,7 @@ The installer discovers the filename automatically. Run these commands from `~/d
 ```bash
 ./install.sh --profile my-workstation --dry-run
 ./install.sh --profile my-workstation
-./install.sh --check
+./install.sh --health
 ```
 
 ## Start with a preview
@@ -112,11 +112,11 @@ The installer uses the Neovim Obsidian Red palette with a 256-color fallback. Se
 | `./install.sh hyprland --variant laptop -i` | Select Hyprland features with laptop hardware settings |
 | `./install.sh --profile blackpearl docker` | Interactive desktop preset with Docker selected |
 | `./install.sh --profile generic --configs-only` | User files only, requires Stow already installed |
-| `./install.sh --check --profile silentmary` | Compare the `silentmary` defaults with the machine |
-| `./install.sh --check` | Audit the last applied selection, exit 1 if changes are needed |
+| `./install.sh --diff --dry-run --profile silentmary` | Compare the `silentmary` defaults with the machine |
+| `./install.sh --health` | Diagnose the last installation and suggest fixes |
 | `./install.sh --remove kitty --dry-run` | Preview which Kitty links would be detached |
 
-Add `--dry-run` to preview a selection. An explicit profile with dry-run or check uses defaults unless `-i` is requested. Individual modules use their full defaults, the last selected variant or `generic` on first use. Adding `--variant desktop` explicitly selects the AOC monitor layout. A named profile sets its own variant.
+Add `--dry-run` to preview a selection. A profile preview uses defaults unless you pass `-i`. Individual modules use their full defaults, the last selected variant or `generic` on first use. Adding `--variant desktop` explicitly selects the AOC monitor layout. A named profile sets its own variant.
 
 ## What a run looks like
 
@@ -158,9 +158,9 @@ less ~/.local/state/dotfiles/logs/latest.log
 
 When the plan lists `Groups`, log out and back in after the run: group membership only applies to new logins, so until then `docker ps` says permission denied.
 
-If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus. `--dry-run` and `--check` still print the full plan, since nothing runs.
+If a step fails you see its last 20 lines and the log path. Since you already confirmed the exact package list, the package manager's own prompt is answered for you, and AUR packages build without yay's diff menus. Use `--dry-run` to print the full plan without applying changes.
 
-On a bare text console (a tty before any desktop, or a serial line), the kernel prints its own messages straight onto the screen, past any redirect: Docker loading its network modules, journald restarting. For the whole run the installer turns the console's kernel log level down to emergencies only (`dmesg -n 1`) and puts the old level back afterwards, even after a failure or Ctrl+C. The messages still land in `journalctl -k`. In a terminal emulator or over SSH the level is left alone. Since the sudo password is asked before the menu, this covers the menu too (`--dry-run`, `--check`, `--sync` and `--configs-only` never ask for it; their menu repaints itself every second on a text console instead).
+On a bare text console (a tty before any desktop, or a serial line), the kernel prints its own messages straight onto the screen, past any redirect: Docker loading its network modules, journald restarting. For the whole run the installer turns the console's kernel log level down to emergencies only (`dmesg -n 1`) and puts the old level back afterwards, even after a failure or Ctrl+C. The messages still land in `journalctl -k`. In a terminal emulator or over SSH the level is left alone. Since the sudo password is asked before the menu, this covers the menu too (`--dry-run`, `--health`, `--sync` and `--configs-only` never ask for it; their menu repaints itself every second on a text console instead).
 
 ## Sync after pulling changes
 
@@ -177,9 +177,23 @@ Sync reads the active selection in `~/.local/state/dotfiles/selection.json`. It 
 
 GTK also syncs the current user's GSettings (`prefer-dark` and `Adwaita-dark`). Reopen applications to pick up the changes. If upgrading an older checkout with missing GTK dependencies, run `./install.sh gtk` once. Sync never installs missing dependencies. To restore system defaults, deselect GTK and run `gsettings reset org.gnome.desktop.interface color-scheme` and `gsettings reset org.gnome.desktop.interface gtk-theme`. The GTK 3 file remains linked until detached.
 
-A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected. After adding new packages or services, inspect `./install.sh --check` and run the interactive installer to apply them.
+A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected. A full sync also checks your extra packages.
 
-The installer keeps the last successful selection for each variant. Interactive runs restore its feature choices and, when the profile also matches, its top-level modules. Editing one module with `./install.sh waybar -i` preserves other roots. An explicit noninteractive install uses default features for the named modules. A preview, a check or cancelling the menu never saves changes. The active selection follows the last successful install. Branches start collapsed each time.
+After applying user changes, sync verifies the links, generated files and desktop preferences. It also checks for missing packages, system files that differ, inactive or disabled units and missing groups. This runs even if your user files were already current. Review any manual actions with `./install.sh --diff --dry-run` and run `./install.sh` when you want to apply them.
+
+For scripts, use `./install.sh --sync --json`. It writes one JSON report to stdout and sends progress to stderr. It refuses to overwrite conflicting edits. Use plain `--sync` to review those interactively.
+
+| Report status | Meaning |
+| --- | --- |
+| `preview` | You passed `--dry-run`. The report lists proposed user changes and outstanding system work. |
+| `ok` | User settings verified. No manual actions were found. |
+| `pending` | User settings verified. The `pending` object groups remaining actions by package, file, service or group. |
+
+All three results exit 0. Check the exit code before reading JSON. A conflict, failed apply or failed verification stops the run with a nonzero exit code. Schema version 1 also includes `files`, `settings`, `conflicts` and `skipped_packages`. Packages unavailable in the local index appear separately from installable packages.
+
+Auto-sync calls `--sync --json` once after a verified update. It uses `pending` for notifications and keeps its retry marker if the run fails or the report is invalid.
+
+The installer keeps the last successful selection for each variant. Interactive runs restore its feature choices and, when the profile also matches, its top-level modules. Editing one module with `./install.sh waybar -i` preserves other roots. An explicit noninteractive install uses default features for the named modules. Previews, health reports and cancelled runs leave the selection untouched. The active selection follows the last successful install. Branches start collapsed each time.
 
 ## First laptop run
 
@@ -203,7 +217,7 @@ Run the installer as your regular user. After starting Hyprland, check the displ
 hyprctl monitors
 brightnessctl --list
 ls /sys/class/power_supply
-./install.sh --check
+./install.sh --health
 ```
 
 ## Your own apps
@@ -232,7 +246,7 @@ Without a host file the menu remembers the previous selection. On first use it s
 
 ## Diagnose an installation
 
-Use `./install.sh --check` to see what the installer would change. Use `./install.sh --health` to check whether the selected setup works. A machine can pass `--check` and still have a Neovim build that lacks `vim.pack.add`, an inactive timer or a monitor that Hyprland did not detect.
+Use `./install.sh --health` to diagnose problems with the running setup. Even when all managed files match, Neovim might lack `vim.pack.add` or Hyprland might miss a monitor.
 
 | Command | What it inspects |
 | --- | --- |
@@ -255,7 +269,7 @@ Each check has an `id`, `status`, `message` and optional remedy in `fix`. A `war
 
 | Command | What it does |
 | --- | --- |
-| `./install.sh --check` | Exit 1 if anything differs. Also notes missing optional local files such as `~/.gitconfig.local` without changing the exit code |
+| `./install.sh --diff --dry-run` | Exit 1 if anything differs. Also notes missing optional local files such as `~/.gitconfig.local` without changing the exit code |
 | `./install.sh --diff` | A unified diff per drifted link, option file and `/etc` file. In a terminal, choose keep repo, keep local (copied into the module) or skip per item |
 | `./install.sh --restore --list` | Earlier runs, newest last |
 | `./install.sh --restore [RUN] --dry-run` | Preview undoing a run (default: the latest) |
@@ -268,7 +282,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 
 1. Preview first. Check the planned replacements, especially shell files, the Neovim lockfile and any new dependencies.
 2. Every run that changes home files gets `$XDG_STATE_HOME/dotfiles/backups/install-<timestamp>-*/` (default `~/.local/state`). It holds `manifest.json` and copies of replaced files under `files/`.
-3. `./install.sh --restore` removes what that run created and puts back what it replaced. Files edited since are kept and reported. The saved selection is not rolled back; run `--check` afterwards. Backups never live in the repo, so `git clean` can't eat them.
+3. `./install.sh --restore` removes what that run created and puts back what it replaced. Files edited since are kept and reported. The saved selection stays in place. Run `./install.sh --diff --dry-run` afterwards. Backups never live in the repo, so `git clean` can't eat them.
 4. Stow failures trigger a best-effort rollback of home files. Package installation and system changes are separate, non-transactional steps. `/etc` files that get replaced are copied to `/var/backups-dotfiles.*` first.
 
 `--remove` asks before unlinking exact module links. It keeps packages, system files, option files, dependencies and independent user edits. It checks dependencies in the last plan only. Reapplying a different selection does not prune previously installed modules. Profiles do not automatically restart the desktop or replace graphics drivers. Some running applications watch their own configuration files.
@@ -283,7 +297,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 - The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda, which keeps one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
 - OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The early service loads the profile named `early-rgb`. On upgrades, the installer reads the old service’s profile name and copies its settings into a missing `early-rgb.json` before replacing the service. It keeps both files private and leaves the original intact. An existing configured target wins. An empty or invalid target, an unrecognized service, or a missing required source stops migration for manual review. In `--diff` choose all changed boot files together. On fresh systems the installer creates `/etc/openrgb/profiles/early-rgb.json` empty (it sets no LEDs) only when it doesn't exist, and never touches it after that. To set your boot lights: run `sudo openrgb --config /etc/openrgb`, set the colours, save the profile as `early-rgb` (overwrite), then rebuild the initramfs. That run also writes Configuration.json and OpenRGB.json next to it, which the hooks need too; keep `/etc/openrgb/` in a private backup. Without `early-rgb.json` the hooks skip early RGB and the image still builds.
 - `dutchman` includes Docker (service enabled, you join the `docker` group, log out and back in), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
-- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync`. It retries an interrupted application on the next clean run at the same commit. Sync refreshes generated files automatically only when they still match their last installation manifest. Local edits require interactive review. It never runs sudo. Pending package or system work shows up in a notification (on the desktop, and on your phone if `~/.config/dotfiles/ntfy` holds an ntfy topic URL).
+- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against `.allowed_signers` from the commit you already have, then runs `--sync --json`. It retries an interrupted application on the next clean run at the same commit. Sync refreshes generated files automatically only when they still match their last installation manifest. Local edits require interactive review. It never runs sudo. Pending package or system work shows up in a notification (on the desktop, and on your phone if `~/.config/dotfiles/ntfy` holds an ntfy topic URL).
 - AUR, package and service changes are shown before confirmation. No packages are automatically uninstalled.
 
 ## Add a module
@@ -302,7 +316,7 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--check` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `settings` (a generated Lua table under .config), `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies. Variant-specific files live in `variants/laptop/home/` and additional dependencies in `variants/laptop/variant.toml`. Base and variant targets must be disjoint. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 
@@ -316,7 +330,7 @@ Tests use temporary home directories, real Stow and, if installed, Hyprland's co
 docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
 docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
 tests/boot-openrgb.sh /path/to/vmlinuz-linux /path/to/test.img              # boot the matching Arch test pair in KVM
-tests/vm.sh debian                                                          # dutchman install, reboot, --check and --health in KVM
+tests/vm.sh debian                                                          # dutchman install, reboot, --sync and --health in KVM
 ```
 
 

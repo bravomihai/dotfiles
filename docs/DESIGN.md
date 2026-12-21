@@ -26,7 +26,7 @@ flowchart LR
 | Packages | `install.sh` bootstraps with `pacman`; `configure` calls `pacman -Qq`; `bootstrap.install` runs `pacman -Syu` / `yay -S` | Arch only |
 | Profile choice | `--profile`, else menu with the last profile preselected | No per-host config, no auto-detect |
 | Home deploy | `deploy_home` backs up conflicts to `backups/install-*` and tracks them in the local `saved` dict, rolls back on failure | No way to undo a successful run |
-| Drift | `--check` exits 1 when `changes()` / `system_changes()` / packages are pending | Reports *that* something differs, not *what*, and can't resolve it |
+| Drift | `--diff --dry-run` exits 1 for pending changes | Use `--diff` in a terminal to resolve file differences |
 | Secrets | README says keep identity in `~/.gitconfig.local` by hand | Fine as is; §8 just writes down the rule |
 | OpenRGB | `modules/openrgb` ships an mkinitcpio hook hardcoding `i2c_piix4`; profile lives only in `/etc/openrgb` | AMD + mkinitcpio only, profile not in repo, activation manual |
 | Docker | `modules/docker` installs `docker`, `docker-compose` only | Service not enabled, user not in `docker` group |
@@ -47,7 +47,7 @@ flowchart TD
     tBackend --> tPlan["resolve → Plan"]
     tPlan --> tRun{"mode"}
     tRun --> tApply["apply"]
-    tRun --> tCheck["--check / --diff"]
+    tRun --> tCheck["--health / --diff"]
     tRun --> tRestore["--restore"]
     tRun --> tUnmanaged["--unmanaged / --adopt"]
     tRun --> tSync["--sync, also from systemd timer"]
@@ -225,14 +225,13 @@ Auto-detect:
 | Missing package | listed | install | – (report only) |
 | Generated option file differs | unified diff | regenerate | – |
 
-**Why.** `--check` only says "exit 1". Editing an app's settings UI often replaces the symlink with a real file and you silently lose the link.
+**Why.** Editing an app's settings UI often replaces the symlink with a real file and you silently lose the link.
 
 **Decisions.**
 - `--diff` reuses `changes()` and `system_changes()` for detection; it's a reporting/resolving layer on top, not a second planner.
 - Noninteractive `--diff` only prints; resolving needs a terminal.
 
-**Open questions.**
-- Merge `--check` into `--diff --no-resolve` eventually, or keep both?
+Use `--diff --dry-run` for read-only inspection. `--sync` verifies the user settings it applies. `--health` diagnoses runtime problems independently.
 
 ## 8. Secrets
 
@@ -246,7 +245,6 @@ Auto-detect:
 - A module may ship a `*.example` file showing which keys to fill in; copying it is up to the user.
 
 **Open questions.**
-- Should `--check` print a one-line hint when an expected local file (e.g. `~/.gitconfig.local`) is missing, or stay silent?
 - Later, maybe: optional password-manager rendering. Out of scope for now.
 
 ## 9. CI and testing
@@ -256,12 +254,12 @@ Auto-detect:
 ```mermaid
 flowchart LR
     U["pytest<br/>every push"] --> C["containers<br/>archlinux · fedora · debian<br/>--dry-run per profile"]
-    C --> V["QEMU + cloud-init VM<br/>nightly / manual<br/>real install + --check"]
+    C --> V["QEMU + cloud-init VM<br/>nightly / manual<br/>real install + --sync + --health"]
     V --> R["real box<br/>hardware only"]
 ```
 
 - GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers: run `pytest tests/` and `./install.sh --profile <p> --dry-run` for every profile valid on that distro.
-- Nightly / `workflow_dispatch`: QEMU VM booted with cloud-init, real install, then `systemctl is-active` for declared services and `./install.sh --check` must exit 0.
+- Nightly / `workflow_dispatch`: QEMU VM booted with cloud-init, real install, then `systemctl is-active` for declared services and a sync preview must show no pending actions. Remove a managed link, verify sync repairs it, repeat sync and inspect the health report.
 - Locally: VM snapshots for risky changes (firewall, initramfs).
 
 **Decisions.**
@@ -284,7 +282,7 @@ sequenceDiagram
     T->>R: git fetch
     alt behind AND clean tree AND tip signed by Mihail's key
         R->>R: git pull --ff-only
-        R->>R: install.sh --sync (home only)
+        R->>R: install.sh --sync --json (apply and verify user settings)
         R->>N: desktop notification / ntfy to phone
     else otherwise
         R->>N: report why it skipped
@@ -300,7 +298,7 @@ sequenceDiagram
 **Decisions.**
 - Signature check uses `git verify-commit` with an `allowed_signers` file in the repo (the desktop doesn't have `gpg.ssh.allowedSignersFile` set yet, so that's a prerequisite).
 - Dirty tree or diverged branch → skip and notify, never stash or reset.
-- Never runs sudo. `--sync` already skips packages, `/etc` and services; anything pending there goes into the notification.
+- Sync checks packages, `/etc`, services and groups without sudo. It returns manual actions as structured data even when the user settings were already current. A failed verification or malformed result keeps the retry marker.
 
 **Open questions.**
 
@@ -369,8 +367,8 @@ The Pi is blocked on steps 2 and 3.
 | Docker vs Podman | Docker | existing module, fixed |
 | nftables vs ufw | nftables everywhere, own `inet dotfiles` table via `dotfiles-firewall.service` | distro-neutral, leaves distro rules alone |
 | Firewall lockout | port 22 always open; no rollback timer | simpler than a timer and can't lock you out |
-| Restore and `selection.json` | not rolled back | `--check` after restore shows the difference |
-| `--check` hint for local files | quiet `Note:` line, exit code unchanged | |
+| Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
+| `--diff` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
 | Auto-sync signer list | `.allowed_signers` read from the already-trusted `HEAD` | a fetched commit can't add its own key |
@@ -378,7 +376,7 @@ The Pi is blocked on steps 2 and 3.
 | arm64 CI | not done | Pi profile is tested on the Pi |
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; apps go in a local `~/.config/dotfiles/extra-packages.txt` (`aur:` prefix for AUR) |
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
-| Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--check` keep working after a module is removed |
+| Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--health` keep working after a module is removed |
 | Install output | short plan and one progress line per step; every command's output and the full plan go to `$XDG_STATE_HOME/dotfiles/logs` (`latest.log`), named at the end; no verbose mode | the package manager's output buried the installer's own messages, and one log file is easier to debug than a terminal |
 | Plan display | one count line (`Packages (apt): N new, M not packaged here`); package names are shown under each module in the menu, with the distro's name and status, and `(N)` after a package that N modules need (counted over the modules offered); full lists in the log | a per-module list in the plan didn't fit a 25-line console, and a shared package had to be credited to one module |
 | Module menu layout | collapsible sections from `category` (Shell, Desktop, Appearance, Development, System), closed at start; Space on a section toggles all of it; scoped menus (`install.sh nvim -i`) stay flat | 17 "Category / Name" rows didn't fit the console, and most choices are per area anyway |
