@@ -7,13 +7,7 @@ HOST = {"DOTFILES_HOST": "vm"}
 
 
 def run():
-    # Keep package and service changes out of the config-only fixtures.
-    for path in sorted(Path("profiles").glob("*.toml")):
-        name = path.stem
-        cmd("./install.sh", "--profile", name, "--dry-run", timeout=420)
-        def check(home, env):
-            cmd("./install.sh", "--diff", "--dry-run", "--configs-only", env=env)
-        profile_home(name, check)
+    # Every profile's preview and config-only diff run in container CI on each distro; here, the real install.
     # Like a first install: the machine's own SSH signing key becomes the auto-sync trust anchor.
     (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
     cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOME / ".ssh/signing")

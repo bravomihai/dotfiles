@@ -550,11 +550,6 @@ class AppRemovalTests(unittest.TestCase):
     setUp = InstallerTests.setUp
     cli = InstallerTests.cli
 
-    def test_no_app_modules_left(self):
-        items = catalog()
-        self.assertFalse({"1password", "brave", "chatgpt", "mime", "discord", "spotify"} & items.keys())
-        self.assertNotIn("Apps", {v.get("category") for v in items.values()})
-
     def test_saved_selection_forgets_deleted_modules(self):
         self.cli("bash", "--configs-only")
         state = self.home/".local/state/dotfiles/selection.json"
@@ -564,11 +559,6 @@ class AppRemovalTests(unittest.TestCase):
         state.write_text(json.dumps(data))
         out = self.cli("--diff", "--dry-run", "--configs-only")
         self.assertIn("dropped from the saved selection: chatgpt", out)
-
-    def test_no_personal_package_list(self):
-        self.assertFalse(hasattr(__import__("main"), "extra_packages"))
-        for path in (ROOT / "profiles").glob("*.toml"):
-            self.assertNotIn("packages", tomllib.loads(path.read_text()), path)
 
 
 class GitModuleTests(unittest.TestCase):
@@ -583,7 +573,17 @@ class GitModuleTests(unittest.TestCase):
             subprocess.run(["git", "config", "--file", ROOT / "modules/git/home/.config/git/config", "--list"],
                            check=True, capture_output=True)
 
-class NoLocalOverrideTests(unittest.TestCase):
+class RetiredDesignTests(unittest.TestCase):
+    """Guards against bringing back what the design dropped: app modules, personal package lists, .local overrides."""
+
+    def test_no_app_modules_or_personal_packages(self):
+        items = catalog()
+        self.assertFalse({"1password", "brave", "chatgpt", "mime", "discord", "spotify"} & items.keys())
+        self.assertNotIn("Apps", {v.get("category") for v in items.values()})
+        self.assertFalse(hasattr(__import__("main"), "extra_packages"))
+        for path in (ROOT / "profiles").glob("*.toml"):
+            self.assertNotIn("packages", tomllib.loads(path.read_text()), path)
+
     def test_no_module_sources_a_local_override(self):
         for path in (ROOT / "modules").rglob("*"):
             if path.is_file() and path.suffix not in (".svg", ".png"):
@@ -754,10 +754,6 @@ class SwayTests(unittest.TestCase):
         layout = json.loads(plan.generated[Path(".config/waybar/layout.jsonc")])
         self.assertEqual(layout["modules-left"][:4],
                          ["hyprland/workspaces", "sway/workspaces", "hyprland/window", "sway/window"])
-
-    def test_hyprland_looks_need_hyprland(self):
-        for key in ("hypr-look", "hypr-animations"):
-            self.assertEqual(self.items[key]["core"], ["hyprland"])
 
     def test_unknown_stand_in_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

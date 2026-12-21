@@ -1,7 +1,7 @@
 #!/bin/sh
 # Container CI entry point. Runs as root inside a fresh distro image:
-# installs the test toolchain, then runs the suite and a dry run of every
-# profile as an unprivileged user, the way a real machine would.
+# installs the test toolchain, then runs the suite (which previews every
+# profile against this distro's package index) as an unprivileged user.
 # Local use: docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/ci.sh
 set -eu
 
@@ -21,9 +21,4 @@ chown -R ci: /home/ci/dotfiles
 
 su ci -c 'set -eu
 cd ~/dotfiles
-python3 -m pytest -q tests/
-for profile in profiles/*.toml; do
-    profile=${profile##*/}; profile=${profile%.toml}
-    echo "== dry run: $profile"
-    ./install.sh --profile "$profile" --dry-run </dev/null
-done'
+python3 -m pytest -q tests/'

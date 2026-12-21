@@ -9,7 +9,9 @@ PROFILES = sorted(p.stem for p in (ROOT / "profiles").glob("*.toml"))
 
 
 class DryRunTests(unittest.TestCase):
-    """Every profile must preview without a TTY, sudo or touching HOME (DESIGN.md §9)."""
+    """Every profile must preview, packages included, without a TTY, sudo or touching HOME.
+
+    Container CI runs this on each distro with its real package index, so it is also the per-distro profile check."""
 
     def test_every_profile_previews_cleanly(self):
         self.assertTrue(PROFILES)
@@ -20,7 +22,7 @@ class DryRunTests(unittest.TestCase):
                 env.pop("DISPLAY", None)
                 env.pop("WAYLAND_DISPLAY", None)
                 proc = subprocess.run(
-                    [ROOT / "install.sh", "--profile", profile, "--dry-run", "--configs-only"],
+                    [ROOT / "install.sh", "--profile", profile, "--dry-run"],
                     env=env, cwd=home, stdin=subprocess.DEVNULL, capture_output=True,
                     text=True, timeout=30, start_new_session=True)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
