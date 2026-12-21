@@ -38,10 +38,11 @@ flowchart LR
 flowchart TD
     tStart(["install.sh"]) --> tHost{"profile?"}
     tHost -->|"--profile"| tP
+    tHost -->|"~/.config/dotfiles/config.toml"| tP
     tHost -->|"hosts/#lt;hostname#gt;.toml"| tP
     tHost -->|"auto-detect chassis/arch"| tP
     tHost -->|"ask"| tP
-    tP["profile + variant + vars"] --> tFilter["filter modules by<br/>variant and arch"]
+    tP["profile: variant, modules, setting values"] --> tFilter["filter modules by<br/>variant and arch"]
     tFilter --> tDistro["detect distro<br/>/etc/os-release"]
     tDistro --> tBackend["package backend<br/>pacman+yay · dnf · apt · configs-only"]
     tBackend --> tPlan["resolve → Plan"]
@@ -175,7 +176,8 @@ Out of scope, just noted for later: AdGuard Home or Pi-hole as ad-blocking DNS s
 
 ```mermaid
 flowchart LR
-    A["--profile flag"] -->|"else"| B["hosts/#lt;hostname#gt;.toml"]
+    A["--profile flag"] -->|"else"| M["config.toml profile"]
+    M -->|"else"| B["hosts/#lt;hostname#gt;.toml"]
     B -->|"else"| C["auto-detect"]
     C -->|"unsure"| D["ask, as today"]
 ```
@@ -201,6 +203,17 @@ Auto-detect:
 | Desktop | `blackpearl` (`hosts/desktop.toml`) |
 | Laptop | `silentmary` (`hosts/laptop.toml`) |
 | Pi | `dutchman` (`hosts/pi.toml`) |
+
+**Machine config.** `~/.config/dotfiles/` holds the two things only the machine decides, both generated, so nothing has to exist before the first run:
+
+| File | Holds | Why it is not in the repo |
+| --- | --- | --- |
+| `config.toml` | `profile`; `[autosync] enabled, remote, branch, notify` | a pushed commit must not change a machine's profile or point it at another remote |
+| `allowed_signers` | the key(s) auto-sync trusts | a commit must not be able to vouch for itself |
+
+Every successful run writes `config.toml` (atomically, only when it changed); unknown keys or wrong types fail loudly. `--profile` updates it.
+
+**Forks.** Clone → `./install.sh` → pick a profile → save it under `profiles/` → signed commit. Upstream changes come in with a local `git merge -S upstream/main` (GitHub's Sync fork button makes an unsigned merge that auto-sync rejects); a forker's commits come back with `git cherry-pick -S`.
 
 **Decisions.**
 - `hosts/` is versioned and only picks a profile on a machine's first run; `config.toml` keeps it after that. Per-machine values live in the profile's `[settings.<module>]` (see the Settings and values decision), not in host files.
@@ -272,10 +285,10 @@ sequenceDiagram
     participant R as ~/dotfiles
     participant N as notify
     T->>R: git fetch
-    alt behind AND clean tree AND tip signed by Mihail's key
+    alt behind AND clean tree AND tip signed by a key in the machine's allowed_signers
         R->>R: git pull --ff-only
         R->>R: install.sh --sync --json (apply and verify user settings)
-        R->>N: desktop notification / ntfy to phone
+        R->>N: desktop notification / ntfy (config.toml notify)
     else otherwise
         R->>N: report why it skipped
     end
@@ -289,6 +302,7 @@ sequenceDiagram
 
 **Decisions.**
 - Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the first install writes from the machine's own `user.signingkey` (SSH only). The repository carries no signer list, so no commit, fetched or local, can add a signer. No signing key: the timer stays off and the installer and `--health` say how to set one.
+- Remote, branch and on/off come from `config.toml`; a checkout on another branch is skipped with a notification.
 - Dirty tree or diverged branch → skip and notify, never stash or reset.
 - Sync checks packages, `/etc`, services and groups without sudo. It returns manual actions as structured data even when the user settings were already current. A failed verification or malformed result keeps the retry marker.
 

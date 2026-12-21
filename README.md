@@ -19,7 +19,7 @@ The launcher installs nothing itself. Without Python it prints the right install
 
 ## My profiles
 
-A **variant** sets the device type, hardware defaults and available modules. A **profile** gives a name to a variant and a set of preselected modules. You can have several profiles for the same variant. All four below include Bash, Git, Neovim and auto-sync.
+A **variant** sets the device type, hardware defaults and available modules. A **profile** gives a name to a variant, a set of preselected modules and that machine's setting values. You can have several profiles for the same variant. All four below include Bash, Git, Neovim and auto-sync.
 
 | Profile | Variant | What I use it for |
 | --- | --- | --- |
@@ -28,15 +28,32 @@ A **variant** sets the device type, hardware defaults and available modules. A *
 | [`dutchman`](profiles/dutchman.toml) | `server` | My headless Raspberry Pi with Docker, an nftables firewall, Tailscale, a journal size limit and automatic updates on apt or dnf. |
 | [`generic`](profiles/generic.toml) | `generic` | A starting point for other Hyprland machines. It uses the display’s preferred mode and skips my monitor layout, GPU widget and early RGB setup. |
 
-## Create your own profile
+## Make it yours
+
+Fork the repo, then on your first machine:
+
+```text
+clone your fork ──▶ ./install.sh ──▶ pick a profile in the menu ──▶ save it as your own ──▶ commit, signed
+                         │
+                         └─ writes ~/.config/dotfiles/config.toml (this machine's profile)
+                            and allowed_signers (your signing key), never anything in the repo
+```
+
+Nothing has to exist before the first run: everything under `~/.config/dotfiles/` is generated.
 
 ### 1. Set up the first machine
 
-Run `./install.sh` and pick the closest profile. For a desktop with different monitors, start with `generic`. Adjust modules and features, review the plan and apply it. You can do this before deciding whether to keep a fork.
+```bash
+git clone git@github.com:YOU/dotfiles.git ~/dotfiles
+cd ~/dotfiles
+./install.sh
+```
 
-### 2. Save the choices you want to reuse
+Pick the closest profile (for a desktop with other monitors, `generic`), adjust modules and features, review the plan and apply it. The installer records the profile in `config.toml`, so later runs and auto-sync keep using it without asking.
 
-From `~/dotfiles`, run the snippet below after a successful install. It reads the active selection and creates `profiles/my-workstation.toml`. Change the filename to name your profile. The script refuses to overwrite an existing file.
+### 2. Save your profile
+
+From `~/dotfiles`, the snippet below turns the active selection into `profiles/my-workstation.toml` (rename it to taste; it refuses to overwrite a file).
 
 ```bash
 python3 - <<'PY'
@@ -52,39 +69,28 @@ with Path("profiles/my-workstation.toml").open("x") as profile:
 PY
 ```
 
-Review the file and edit it as needed. For example, a small graphical profile could look like this.
+`modules` lists what you picked directly; dependencies are resolved again on every machine. Feature toggles stay with the machine's saved selection. Add your machine's own values under `[settings.<module>]` (see [Values and settings](#values-and-settings)):
 
 ```toml
 variant = "generic"
 modules = ["bash", "git", "nvim", "hyprland", "waybar"]
-```
 
-A profile can also set values for a module's settings, such as one machine's monitors. Values stack: the module's default, then its variant, then the profile. The last one wins:
-
-```toml
 [settings.hyprland]
 monitors = [
     { output = "desc:Vendor Model Serial", mode = "2560x1440@144", position = "0x0", scale = 1 },
 ]
 ```
 
-Only settings a module declares are accepted, with the same type as their default, so a typo fails instead of being ignored. `--health` compares the connected displays with the `desc:` outputs in `monitors`.
-
-The `roots` list contains the modules you picked directly. The installer resolves dependencies again on each machine. Feature toggles, extra packages and local settings such as OpenRGB colors stay on the original machine. Review those separately on the new machine.
-
-### 3. Transfer the profile
-
-Copy the TOML file into `~/dotfiles/profiles/` on the next machine, or commit it to your fork and use that fork on both machines. If you use auto-sync, keep the checkout clean and sign updates with a key listed in that machine's `~/.config/dotfiles/allowed_signers`. For a manually copied profile, add `/profiles/my-workstation.toml` to `.git/info/exclude` so the untracked file doesn’t pause auto-sync.
-
-### 4. Preview and install on the next machine
-
-The installer discovers the filename automatically. Run these commands from `~/dotfiles` and choose any optional features during installation.
+### 3. Commit it and switch to it
 
 ```bash
-./install.sh --profile my-workstation --dry-run
+git add profiles/my-workstation.toml
+git commit -S -m "feat(profiles): add my-workstation"
 ./install.sh --profile my-workstation
-./install.sh --health
+git push
 ```
+
+`--profile` also updates `config.toml`. On the next machine, clone the fork and run `./install.sh --profile my-workstation` (or pick it in the menu). To preselect it from the hostname instead, add `hosts/<hostname>.toml` with `profile = "my-workstation"`.
 
 ## Start with a preview
 
@@ -188,7 +194,7 @@ Sync reads the active selection in `~/.local/state/dotfiles/selection.json`. It 
 
 GTK also syncs the current user's GSettings (`prefer-dark` and `Adwaita-dark`). Reopen applications to pick up the changes. If upgrading an older checkout with missing GTK dependencies, run `./install.sh gtk` once. Sync never installs missing dependencies. To restore system defaults, deselect GTK and run `gsettings reset org.gnome.desktop.interface color-scheme` and `gsettings reset org.gnome.desktop.interface gtk-theme`. The GTK 3 file remains linked until detached.
 
-A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected. A full sync also checks your extra packages.
+A named sync touches only those modules, including modules selected through a dependency. For example, syncing Waybar leaves Kitty, Rofi and Hyprland alone. Use a full sync to refresh dependencies too. Unsaved modules are rejected.
 
 After applying user changes, sync verifies the links, generated files and desktop preferences. It also checks for missing packages, system files that differ, inactive or disabled units and missing groups. This runs even if your user files were already current. Review any manual actions with `./install.sh --diff --dry-run` and run `./install.sh` when you want to apply them.
 
@@ -237,11 +243,87 @@ The installer sets up the system, not your apps. It installs only what the selec
 
 ## Which profile a machine gets
 
-The profile is this machine's choice, kept in `~/.config/dotfiles/config.toml` (see below). On the first run, before that file exists, `hosts/<name>.toml` can preselect one: the name comes from `$DOTFILES_HOST`, then the hostname. The shipped host names `desktop`, `laptop` and `pi` select `blackpearl`, `silentmary` and `dutchman`, and the `vm` test host also uses `dutchman`. Without a host file the menu suggests a profile from the hardware and you pick one. `./install.sh --profile NAME` switches later.
+```text
+config.toml profile ──(missing)──▶ hosts/<name>.toml ──(missing)──▶ menu, with a hardware guess
+```
 
-A host file sets `profile`, adds `extra` modules and removes `skip` modules.
+After the first run the profile lives in `~/.config/dotfiles/config.toml`, and `./install.sh --profile NAME` changes it. A commit can never change which profile a machine uses. Before that file exists, `hosts/<name>.toml` can preselect one: the name comes from `$DOTFILES_HOST`, then the hostname. The shipped host names `desktop`, `laptop` and `pi` select `blackpearl`, `silentmary` and `dutchman`, and the `vm` test host also uses `dutchman`. A host file sets `profile`, adds `extra` modules and removes `skip` modules.
 
-Without a host file the menu remembers the previous selection. On first use it suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older saved selections and `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
+Without either, the menu suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
+
+## Machine settings: config.toml
+
+`~/.config/dotfiles/config.toml` holds what only this machine decides. The installer writes it on every successful run and fills in anything missing; edit it by hand whenever you like.
+
+```toml
+profile = "my-workstation"
+
+[autosync]
+enabled = true            # false pauses auto-sync on this machine
+remote = "origin"         # which remote to pull from
+branch = "main"           # which branch this machine follows
+notify = ""               # optional ntfy topic URL for phone notifications
+```
+
+It lives outside the repo on purpose: if it were committed, one pushed commit could point every machine at another remote. `remote` and `branch` default to the checkout's upstream at the first run. A checkout on a different branch than `branch` is left alone, with a notification.
+
+## Signing and trust
+
+Auto-sync only applies commits signed by a key this machine trusts, and that list is the machine's own `~/.config/dotfiles/allowed_signers`, never a file in the repo. A commit can't vouch for itself.
+
+The installer writes that file once, from your Git signing key, so set one up before the first run if you want auto-sync:
+
+```bash
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519.pub   # or the key itself, or a 1Password agent key
+git config --global commit.gpgsign true
+```
+
+`user.signingkey` can be a public key file, a private key path with its `.pub` next to it, or the literal `ssh-ed25519 AAAA…` key. Without one, the install works as usual and auto-sync stays off, with a hint; set the key and rerun `./install.sh`. The file is never overwritten afterwards. To trust another key (a second laptop that signs with its own key), add a line to it by hand:
+
+```text
+* namespaces="git" ssh-ed25519 AAAA…
+```
+
+Git identity (`user.name`, `user.email`) and the signing settings belong in your own `~/.gitconfig`. The Git module never touches it.
+
+## Keep your fork up to date
+
+Pull upstream changes locally so the merge commit is signed by you. GitHub's **Sync fork** button creates the merge on GitHub, unsigned, and every machine's auto-sync then refuses it.
+
+```bash
+git remote add upstream https://github.com/bravomihai/dotfiles.git   # once
+git fetch upstream
+git merge -S upstream/main
+git push
+```
+
+Resolve conflicts in your own profile files in your favour; everything else is shared. Going the other way, take a forker's commit by re-signing it:
+
+```bash
+git fetch https://github.com/THEM/dotfiles.git main
+git cherry-pick -S <commit>
+```
+
+Their signature doesn't carry over (your machines don't trust their key), so cherry-pick with `-S` and review what you take: once you sign it, every machine of yours applies it.
+
+## Values and settings
+
+A module declares the values a machine may change in `module.toml`, with a default:
+
+```toml
+[settings.monitors]
+default = [{ output = "", mode = "preferred", position = "auto", scale = 1 }]
+delivery = "include"
+```
+
+The value a machine gets stacks in three layers, and the last one wins:
+
+```text
+module default ──▶ variant (variants/<v>/variant.toml [settings]) ──▶ profile ([settings.<module>])
+```
+
+So Hyprland uses the display's preferred mode everywhere, laptops turn on `brightness_keys`, and one desktop profile lists its exact monitors. Only declared settings are accepted, with the same type as their default, so a typo fails instead of being ignored. There is no templating and there are no `.local` override files; a config file is either linked as is or generated from declared values.
 
 ## Diagnose an installation
 
@@ -249,7 +331,7 @@ Use `./install.sh --health` to diagnose problems with the running setup. Even wh
 
 | Command | What it inspects |
 | --- | --- |
-| `./install.sh --health` | The last applied selection. On a new machine it uses the host mapping if present, otherwise it reports basic system health. |
+| `./install.sh --health` | The last applied selection. On a new machine it uses the profile from `config.toml` or the host file if present, otherwise it reports basic system health. |
 | `./install.sh --health --profile blackpearl` | The named profile’s defaults, including matching host overrides. Substitute `silentmary`, `dutchman`, `generic` or a custom profile. |
 | `./install.sh --health nvim` | Neovim and its dependencies, including the language servers selected for the current variant. |
 | `./install.sh --health waybar --variant laptop` | A module for a specific variant. Saved features for that variant take precedence over defaults. |
@@ -296,7 +378,7 @@ Every module lives under `modules/`, every preset under `profiles/` and every ma
 - The paccache module installs the service override and enables the packaged weekly timer. Two versions are kept except for cuda, which keeps one. Existing changed system files are copied to a private root backup before replacement. Inspect `systemctl cat paccache.service` after applying.
 - OpenRGB (early RGB) is desktop-only and x86_64-only. It installs the early unit plus hooks for whichever initramfs tool is installed (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor (AMD `i2c_piix4`, Intel `i2c_i801`) and find the Qt offscreen plugin for the Qt version OpenRGB uses. When these files change, the plan shows the rebuild command and runs it after you confirm. Activation stays yours: with mkinitcpio point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; with mkinitcpio or dracut add `rd.systemd.wants=openrgb-early.service` to the kernel command line; with initramfs-tools add `openrgb.early`. Keep the fallback image without the hook. The early service loads the profile named `early-rgb`. On upgrades, the installer reads the old service’s profile name and copies its settings into a missing `early-rgb.json` before replacing the service. It keeps both files private and leaves the original intact. An existing configured target wins. An empty or invalid target, an unrecognized service, or a missing required source stops migration for manual review. In `--diff` choose all changed boot files together. On fresh systems the installer creates `/etc/openrgb/profiles/early-rgb.json` empty (it sets no LEDs) only when it doesn't exist, and never touches it after that. To set your boot lights: run `sudo openrgb --config /etc/openrgb`, set the colours, save the profile as `early-rgb` (overwrite), then rebuild the initramfs. That run also writes Configuration.json and OpenRGB.json next to it, which the hooks need too; keep `/etc/openrgb/` in a private backup. OpenRGB 1.0 and later save it as `profiles/early-rgb.json`; the 1.0 release candidates (Fedora 45 ships 1.0rc2) and 0.9 save a binary `/etc/openrgb/early-rgb.orp` instead and ignore the JSON seed, so on those versions early RGB does nothing until you save the profile once. The hooks pack whichever file exists, and skip early RGB, still building the image, when neither does.
 - `dutchman` includes Docker (service enabled, you join the `docker` group, log out and back in), an nftables firewall in its own table that always keeps port 22 open, Tailscale (`tailscale up` stays manual), a journald size cap, automatic updates on apt or dnf, and auto-sync. On a headless box run `sudo loginctl enable-linger $USER` once so user timers run without a login.
-- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against this machine's own `~/.config/dotfiles/allowed_signers`, then runs `--sync --json`. It retries an interrupted application on the next clean run at the same commit. Sync refreshes generated files automatically only when they still match their last installation manifest. Local edits require interactive review. It never runs sudo. Pending package or system work shows up in a notification (on the desktop, and on your phone if `~/.config/dotfiles/ntfy` holds an ntfy topic URL).
+- Auto-sync: a user timer fetches hourly and after boot (daily on servers). It fast-forwards only when the checkout is clean, not ahead, and the new tip verifies against this machine's own `~/.config/dotfiles/allowed_signers`, then runs `--sync --json`. It retries an interrupted application on the next clean run at the same commit. Sync refreshes generated files automatically only when they still match their last installation manifest. Local edits require interactive review. It never runs sudo. Pending package or system work shows up in a notification (on the desktop, and on your phone if `[autosync] notify` in `config.toml` holds an ntfy topic URL). Remote, branch and on/off are in the same file; see [Signing and trust](#signing-and-trust).
 - AUR, package and service changes are shown before confirmation. No packages are automatically uninstalled.
 
 ## Add a module
@@ -315,9 +397,9 @@ packages = ["ripgrep"]
 default = true
 ```
 
-Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `local_files` (optional hand-written files `--diff` mentions), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `values` (the generated Lua table under .config that holds the module's options and include settings), `[settings.<name>]`, `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies.
+Optional fields include `core` (packages the module can't do without: if one isn't installable on a machine, the module isn't offered there; an option's own packages work the same way), `services`, `user_services`, `groups`, `reload` (units restarted after their `/etc` files change), `variants`, `arch` (CPU types, e.g. `["x86_64"]`), `backends` (e.g. `["apt"]`), `initramfs`, `values` (the generated Lua table under .config that holds the module's options and include settings), `[settings.<name>]`, `[package_names.<distro or backend>]` and `[extra.pacman] aur = [...]`. An executable file under `system/` is installed with mode 0755. Feature sections can use `modules` for optional dependencies.
 
-A setting has a `default` and a `delivery`. With `include`, the config file stays a symlink and reads the value from the generated values file (`require("dotfiles_options").monitors` in Lua). With `merge`, for formats that can't include another file (INI-style files such as systemd units or GTK's `settings.ini`), the installer writes a real copy of the module's `file` with `key` (`Section.Key`) set, and `--diff`/`--health` compare against that copy. There is no templating. A variant only sets values and packages: `variants/laptop/variant.toml` holds `packages`, `dependencies` and a `[settings]` table, never files. The menu discovers modules automatically. Update profile TOML files to preselect a module.
+A setting has a `default` and a `delivery`. With `include`, the config file stays a symlink and reads the value from the generated values file (`require("dotfiles_options").monitors` in Lua). With `merge`, for formats that can't include another file (INI-style files such as systemd units or GTK's `settings.ini`), the installer writes a real copy of the module's `file` with `key` (`Section.Key`) set, and `--diff`/`--health` compare against that copy. See [Values and settings](#values-and-settings) for how values stack. A variant only sets values and packages: `variants/laptop/variant.toml` holds `packages`, `dependencies` and a `[settings]` table, never files. The menu discovers modules automatically. Update profile TOML files to preselect a module.
 
 ## Tests
 
