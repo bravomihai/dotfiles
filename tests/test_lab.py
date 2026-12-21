@@ -319,6 +319,17 @@ class GuestOnlyTests(unittest.TestCase):
         self.assertIn("dotfiles-test-lab /sys/class/dmi/id/product_serial", calls[-1])
         self.assertIn("type=1,serial=dotfiles-test-lab", (ROOT / "tests/vm/guest.py").read_text())
 
+    def test_a_hung_handshake_while_rebooting_is_not_a_failure(self):
+        vm = guest.Guest(Path("/nonexistent"), None, Path("/nonexistent"))
+        replies = iter([TimeoutError("ssh timed out"), 255, 0])
+        def remote(command, **kwargs):
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        with mock.patch.object(vm, "remote", side_effect=remote):
+            self.assertEqual([vm.answers("true") for _ in range(3)], [False, False, True])
+
     def test_guest_commands_never_use_the_host_agent_or_config(self):
         text = (ROOT / "tests/vm/guest.py").read_text()
         for option in ('"-F", "/dev/null"', "IdentityAgent=none", "IdentitiesOnly=yes", "BatchMode=yes",

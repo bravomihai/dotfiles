@@ -143,15 +143,23 @@ class Guest:
     def remote(self, command, **kwargs):
         return run([*self.ssh, "tester@127.0.0.1", command], log=self.log, **kwargs)
 
+    def answers(self, command):
+        """A probe while the guest boots or shuts down. A hung SSH handshake means "not yet",
+        not a failure: during shutdown sshd can accept a connection and never answer it."""
+        try:
+            return self.remote(command, check=False, timeout=12) == 0
+        except TimeoutError:
+            return False
+
     def ready(self):
-        self.wait(lambda: self.remote("true", check=False, timeout=12) == 0, 300, "SSH")
+        self.wait(lambda: self.answers("true"), 300, "SSH")
         self.remote("sudo -n grep -qx dotfiles-test-lab /sys/class/dmi/id/product_serial")
 
     def reboot(self):
         self.remote("cat /proc/sys/kernel/random/boot_id > ~/before-boot")
         self.remote("sudo -n systemctl reboot", check=False)
-        self.wait(lambda: self.remote('test "$(cat ~/before-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"',
-                                      check=False, timeout=12) == 0, 300, "a new boot ID")
+        self.wait(lambda: self.answers('test "$(cat ~/before-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"'),
+                  300, "a new boot ID")
         self.ready()
         # SSH may be up while Docker is still activating. Health checks inspect individual units.
         self.remote("systemctl is-system-running --wait || test $(systemctl is-system-running) = degraded",
