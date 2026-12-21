@@ -26,12 +26,12 @@ class BootstrapTests(unittest.TestCase):
         return Plan("desktop", extra={("pacman", "aur"): set(names)})
 
     def test_existing_aur_packages_skip_bootstrap(self):
-        request = self.packages(self.aur_plan("brave-bin"), {"brave-bin"})
+        request = self.packages(self.aur_plan("example-bin"), {"example-bin"})
         self.assertFalse(request.build_yay or request.aur or request.official)
 
     @patch("bootstrap.shutil.which", return_value=None)
     def test_aur_build_only_when_needed(self, which):
-        request = self.packages(self.aur_plan("brave-bin", "1password"), set())
+        request = self.packages(self.aur_plan("example-bin", "example-two"), set())
         self.assertTrue(request.build_yay)
         self.assertEqual(request.official, {"git", "base-devel"})
         with patch("bootstrap.run") as run, patch("bootstrap.subprocess.run") as fetch, \
@@ -41,10 +41,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(calls[0][:4], ("sudo", "pacman", "-Syu", "--needed"))
         self.assertIn(("makepkg", "-si", "--noconfirm"), calls)
         self.assertEqual(calls[-1][:3], ("yay", "-S", "--needed"))
-        self.assertEqual(calls[-1][-2:], ("1password", "brave-bin"))
+        self.assertEqual(calls[-1][-2:], ("example-bin", "example-two"))
         self.assertEqual(sum("clone" in c.args[0] for c in fetch.call_args_list), 1)
         which.return_value = "/usr/bin/yay"
-        self.assertFalse(self.packages(self.aur_plan("brave-bin"), set()).build_yay)
+        self.assertFalse(self.packages(self.aur_plan("example-bin"), set()).build_yay)
 
     @patch("bootstrap.subprocess.run")
     @patch("bootstrap.run")

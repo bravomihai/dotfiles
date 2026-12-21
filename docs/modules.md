@@ -31,7 +31,6 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | [`testing`](#testing-vm-lab-testing) | Testing (VM lab) | Development | all |
 | [`autosync`](#auto-sync-dotfiles-autosync) | Auto-sync dotfiles | System | all |
 | [`dnf-automatic`](#automatic-updates-dnf-dnf-automatic) | Automatic updates (dnf) | System | all |
-| [`fail2ban`](#fail2ban-for-ssh-fail2ban) | fail2ban for SSH | System | all |
 | [`journald`](#journal-size-cap-journald) | Journal size cap | System | all |
 | [`openrgb`](#early-rgb-in-the-initramfs-openrgb) | Early RGB in the initramfs | System | `desktop` |
 | [`paccache`](#weekly-package-cache-cleanup-paccache) | Weekly package cache cleanup | System | all |
@@ -270,12 +269,6 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Package managers: `dnf`
 - Packages: `dnf-automatic`
 - Services: `dnf-automatic.timer`
-
-### fail2ban for SSH (`fail2ban`)
-
-- Packages: `fail2ban`
-- Required packages: `fail2ban`
-- Services: `fail2ban.service`
 
 ### Journal size cap (`journald`)
 

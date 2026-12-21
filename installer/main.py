@@ -45,6 +45,16 @@ def replay_options(saved):
     return choose
 
 
+def write_selection(path, data):
+    if path.is_symlink():
+        raise ValueError(f"Unexpected symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        json.dump(data, stream, indent=2)
+        stream.write("\n")
+    os.replace(stream.name, path)
+
+
 def remember(home, roots, plan, previous, profile, preferences=None):
     path = state_dir(home) / "selection.json"
     if path.is_symlink():
@@ -64,10 +74,7 @@ def remember(home, roots, plan, previous, profile, preferences=None):
             return
     except (OSError, ValueError):
         pass
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-        json.dump(data, stream, indent=2)
-        stream.write("\n")
-    os.replace(stream.name, path)
+    write_selection(path, data)
 
 
 def main():
@@ -139,8 +146,9 @@ def dispatch(args, items, profiles, parser):
     home = Path.home().resolve()
     state = state_dir(home) / "selection.json"
     previous, gone = load_selection(state, profiles, items)
-    if gone:
-        print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
+    if gone and not args.dry_run:
+        # Modules deleted from the repo leave the saved selection silently; nothing is uninstalled.
+        write_selection(state, previous)
     config = machine.load()
     nav = menu.Navigation()
     # A run that can install asks for sudo up front, before the menu, so the kernel can be kept off
@@ -210,9 +218,6 @@ def health_command(args, items, profiles, parser):
         if replay and saved_name and not current:
             report.add("system.profile", "warn", "Saved profile no longer exists.",
                        "The saved variant and module choices still apply.")
-        if replay and gone:
-            report.add("system.retired", "warn", "Retired modules " + ", ".join(sorted(gone)),
-                       "Review the saved selection in ./install.sh.")
         if replay and not previous.get("roots"):
             report.add("system.scope", "skip", "No active saved modules.",
                        "Pass --profile NAME or a module and --variant to inspect defaults.")

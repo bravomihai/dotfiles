@@ -344,7 +344,8 @@ class InstallerTests(unittest.TestCase):
         state.write_text(json.dumps(old))
         config = self.home / ".config/dotfiles/config.toml"
         config.write_text('profile = "generic"\n' + config.read_text())
-        self.assertIn("retired", self.cli("--sync"))
+        self.assertNotIn("retired", self.cli("--sync"))
+        self.assertNotIn("retired", json.loads(state.read_text())["roots"])
         self.assertTrue((self.home / ".bashrc").is_symlink())
         self.assertNotIn("profile", tomllib.loads(config.read_text()))
         self.cli("--configs-only", answers="\ny\n")
@@ -601,27 +602,28 @@ class AppRemovalTests(unittest.TestCase):
         self.cli("--variant", "generic", "bash", "--configs-only")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
-        data["roots"].append("chatgpt")
-        data["options"]["chatgpt"] = []
+        data["roots"].append("retired-module")
+        data["options"]["retired-module"] = []
         state.write_text(json.dumps(data))
         out = self.cli("--diff", "--dry-run", "--configs-only")
-        self.assertIn("dropped from the saved selection: chatgpt", out)
+        self.assertNotIn("retired-module", out)
+        # A dry run leaves the file alone.
+        self.assertIn("retired-module", state.read_text())
 
-    def test_saved_firewall_and_tailscale_drop_out_without_teardown(self):
+    def test_deleted_modules_drop_out_silently_without_teardown(self):
         self.cli("--variant", "server", "bash", "--configs-only")
         state = self.home/".local/state/dotfiles/selection.json"
         data = json.loads(state.read_text())
-        data.update(roots=data["roots"] + ["firewall", "tailscale"], profile="dutchman")
-        data["options"].update(firewall=[], tailscale=[])
+        data.update(roots=data["roots"] + ["old-one", "old-two"], profile="dutchman")
+        data["options"].update({"old-one": [], "old-two": ["x"]})
         state.write_text(json.dumps(data))
         out = self.cli("--sync")
-        self.assertIn("firewall", out)
-        self.assertIn("tailscale", out)
+        self.assertNotIn("old-", out)
         self.assertNotRegex(out, r"(?i)disable|uninstall|remov")
         self.assertTrue((self.home / ".bashrc").is_symlink())
-        # The next interactive run saves the selection without them.
-        self.cli("--configs-only", answers="\ny\n")
+        # --sync saved the selection without them.
         self.assertEqual(json.loads(state.read_text())["roots"], ["bash"])
+        self.assertNotIn("old-", self.cli("--sync"))
 
 
 class GitModuleTests(unittest.TestCase):
@@ -637,11 +639,11 @@ class GitModuleTests(unittest.TestCase):
                            check=True, capture_output=True)
 
 class RetiredDesignTests(unittest.TestCase):
-    """Guards against bringing back what the design dropped: app modules, personal package lists, .local overrides."""
+    """Guards against bringing back what the design dropped: personal app modules and package lists, .local overrides."""
 
     def test_no_app_modules_or_personal_packages(self):
         items = catalog()
-        self.assertFalse({"1password", "brave", "chatgpt", "mime", "discord", "spotify"} & items.keys())
+        # Every module belongs to a menu section about the system; personal apps are the user's own job.
         self.assertNotIn("Apps", {v.get("category") for v in items.values()})
         self.assertFalse(hasattr(__import__("main"), "extra_packages"))
         for path in (ROOT / "profiles").glob("*.toml"):
@@ -664,9 +666,7 @@ class RetiredDesignTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotRegex(text, r"platform\.node|gethostname|chassis|power_supply|DOTFILES_HOST|[Ss]uggest")
 
-    def test_removed_modules_stay_removed_and_nothing_tears_down(self):
-        self.assertFalse({"firewall", "tailscale"} & catalog().keys())
-        self.assertFalse((ROOT / "modules/firewall").exists() or (ROOT / "modules/tailscale").exists())
+    def test_nothing_tears_down_what_a_module_installed(self):
         # Leaving a module never uninstalls packages, stops or disables services, or deletes /etc files.
         for path in (ROOT / "installer").glob("*.py"):
             text = path.read_text()

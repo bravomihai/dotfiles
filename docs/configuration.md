@@ -62,7 +62,7 @@ There is no templating and there are no `.local` override files: a config file i
 
 You always choose. On a machine's first run the menu lists every profile (with its variant) and every variant, and none is preselected or suggested: the installer never guesses from the hostname, the hardware or the CPU. Picking a profile applies its declared variant and module list. Picking a variant starts from an empty module list. With module names on the command line, the menu asks only for the variant.
 
-After that the choice is saved: the profile in `~/.config/dotfiles/config.toml`, the variant and modules in the saved selection. Later runs reuse it without asking, and `--profile NAME` or `--variant NAME` changes it. A commit can never change which profile a machine uses. If a saved profile is later deleted from the repository, its variant and module choices keep working, and modules deleted from the repository drop out of the saved selection with a note.
+After that the choice is saved: the profile in `~/.config/dotfiles/config.toml`, the variant and modules in the saved selection. Later runs reuse it without asking, and `--profile NAME` or `--variant NAME` changes it. A commit can never change which profile a machine uses. If a saved profile is later deleted from the repository, its variant and module choices keep working, and modules deleted from the repository quietly drop out of the saved selection, without uninstalling anything.
 
 ## Machine config
 

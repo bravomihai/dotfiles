@@ -61,7 +61,7 @@ flowchart TD
 
 **What.** (CPU architecture, not Arch Linux.) Modules may declare `arch = ["x86_64"]` or `["aarch64"]` in `module.toml`. The installer asks the machine for its CPU type (Python's `platform.machine()`, same answer as `uname -m`). If that value isn't in the module's `arch` list, the module is hidden from the menu and rejected by `resolve`, the same way `variants` works now. Example: `cuda` with `arch = ["x86_64"]` disappears on the Pi, because the Pi answers `aarch64`. Add a fourth variant, `server`, meaning headless.
 
-**Why.** `cuda`, `openrgb`, `chatgpt`, `spotify`, `discord` etc. are meaningless (or uninstallable) on a Pi. Today nothing stops you selecting them.
+**Why.** `cuda`, `openrgb` and the desktop modules are meaningless (or uninstallable) on a Pi. Today nothing stops you selecting them.
 
 **Decisions.**
 - `arch` is a new key in `catalog.LISTS`, validated like `variants`, checked in `resolve.visit` next to the variant check, and also on options (`options_for`).
@@ -124,7 +124,7 @@ Docker and Compose are included in `blackpearl` and `silentmary`. The Docker mod
 **Why.** Config created by apps since the last time you looked never ends up in the repo unless you go hunting.
 
 **Decisions.**
-- Ignore list in a new `ignore.toml` at the repo root, glob patterns: caches, browser profiles, Electron app state (`discord/`, `Code/`…), anything with tokens.
+- Ignore list in a new `ignore.toml` at the repo root, glob patterns: caches, browser profiles, Electron app state (`Code/`…), anything with tokens.
 - Adopt **must refuse** secrets: ignore-listed paths, files matching secret-ish names (`*token*`, `*credentials*`, `*.key`, `auth*.json`), and files containing obvious key material. It's a hard refusal, not a warning.
 - Adopt never commits; you review `git status` yourself.
 
@@ -327,9 +327,9 @@ The Pi is blocked on steps 2 and 3.
 | Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, filled by the user only (the installer creates it with a comment), never read from the repository; the timer runs independently of the signer list | a commit can't add a signer, a machine that never commits needs no signing key, and nothing trusts a key behind the user's back |
 | VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
 | arm64 CI | not done | Pi profile is tested on the Pi |
-| App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; the installer installs only what modules need, and personal apps are the user's job (no extra-packages list, no `packages` in profiles) |
+| Personal apps | no modules for them | too personal for a system installer; the installer installs only what modules need, and personal apps are the user's job (no extra-packages list, no `packages` in profiles) |
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
-| Modules deleted from the repo | dropped from the saved selection with a note | `--sync` and `--health` keep working after a module is removed |
+| Modules deleted from the repo | dropped from the saved selection silently, nothing uninstalled or disabled | `--sync` and `--health` keep working after a module is removed |
 | Install output | short plan and one progress line per step; every command's output and the full plan go to `$XDG_STATE_HOME/dotfiles/logs` (`latest.log`), named at the end; no verbose mode | the package manager's output buried the installer's own messages, and one log file is easier to debug than a terminal |
 | Plan display | one count line (`Packages (apt): N new, M not packaged here`); package names are shown under each module in the menu, with the distro's name and status, and `(N)` after a package that N modules need (counted over the modules offered); full lists in the log | a per-module list in the plan didn't fit a 25-line console, and a shared package had to be credited to one module |
 | Module menu layout | collapsible sections from `category` (Shell, Desktop, Appearance, Development, System), closed at start; Space on a section toggles all of it; scoped menus (`install.sh nvim -i`) stay flat | 17 "Category / Name" rows didn't fit the console, and most choices are per area anyway |

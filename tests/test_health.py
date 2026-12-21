@@ -89,7 +89,9 @@ class HealthCLI(unittest.TestCase):
         link.symlink_to("missing")
         scope, checks = self.report()
         self.assertEqual(scope["profile"], "blackpearl")
-        self.assertIn("retired", checks["system.retired"]["message"])
+        # Deleted modules are not reported by name anywhere.
+        self.assertNotIn("system.retired", checks)
+        self.assertFalse(any("retired" in c["message"] for c in checks.values()))
         self.assertEqual(checks["configuration.links"]["status"], "fail")
         self.assertTrue(checks["configuration.links"]["fix"])
         self.assertEqual(os.readlink(link), "missing")

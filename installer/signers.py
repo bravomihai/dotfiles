@@ -33,7 +33,7 @@ HEADER = """\
 #
 # Your public key is the .pub file next to the SSH key you sign commits with, for example
 # `cat ~/.ssh/id_ed25519.pub`, or `git config --global user.signingkey` on the machine you commit from.
-# A key kept in 1Password: open the SSH key item and copy its public key.
+# A key kept in a password manager: open its SSH key item and copy the public key.
 # The next scheduled run picks up changes to this file automatically.
 """
 

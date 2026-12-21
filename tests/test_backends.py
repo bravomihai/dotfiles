@@ -72,22 +72,22 @@ class PackagesTests(unittest.TestCase):
         self.assertEqual(request.skipped, {"mermaid-cli (none on debian)"})
 
     def test_other_backend_sources_are_reported(self):
-        plan = self.plan(set(), extra={("pacman", "aur"): {"brave-bin"}})
+        plan = self.plan(set(), extra={("pacman", "aur"): {"example-bin"}})
         request = bootstrap.packages(plan, set(), self.apt)
         self.assertEqual(request.aur, set())
         self.assertFalse(request.build_yay)
-        self.assertEqual(request.skipped, {"brave-bin (pacman aur only)"})
+        self.assertEqual(request.skipped, {"example-bin (pacman aur only)"})
 
     def test_yay_bin_is_skipped_when_any_yay_exists(self):
         from unittest import mock
         pacman = bootstrap.detect({"ID": "arch"})
-        plan = self.plan(set(), extra={("pacman", "aur"): {"yay-bin", "brave-bin"}})
+        plan = self.plan(set(), extra={("pacman", "aur"): {"yay-bin", "example-bin"}})
         with mock.patch.object(bootstrap.shutil, "which", return_value=None):
             request = bootstrap.packages(plan, set(), pacman)
-            self.assertEqual((request.aur, request.build_yay), ({"yay-bin", "brave-bin"}, True))
+            self.assertEqual((request.aur, request.build_yay), ({"yay-bin", "example-bin"}, True))
         with mock.patch.object(bootstrap.shutil, "which", return_value="/usr/bin/yay"):
             request = bootstrap.packages(plan, set(), pacman)
-            self.assertEqual((request.aur, request.build_yay), ({"brave-bin"}, False))
+            self.assertEqual((request.aur, request.build_yay), ({"example-bin"}, False))
 
     def test_apt_installed_keeps_only_ii(self):
         out = "ii  git\nrc  removed\nii  bash\n"
@@ -110,7 +110,7 @@ class PackagesTests(unittest.TestCase):
             bootstrap.detect({"ID": "debian"}).install({"git"})
             self.assertEqual(run.call_args.args, ("sudo", "apt-get", "install", "-y", "-o", "APT::Status-Fd=1", "git"))
             self.assertIs(run.call_args.kwargs["parse"], progress.parse_apt)
-            bootstrap.install_aur({"brave-bin"})
+            bootstrap.install_aur({"example-bin"})
             self.assertIn("--noconfirm", run.call_args.args)
             self.assertIn("--answerdiff", run.call_args.args)
 
@@ -119,10 +119,10 @@ class OrphanedServiceTests(unittest.TestCase):
     def test_units_of_unavailable_packages_are_dropped(self):
         import main
         items = catalog()
-        plan = resolve(items, ["fail2ban", "docker"], "server")
+        plan = resolve(items, ["unattended-upgrades", "docker"], "server")
         apt = bootstrap.detect({"ID": "debian"})
-        dropped = main.orphaned_services(items, plan, apt, {"fail2ban (not in apt index)"})
-        self.assertEqual(dropped, {"fail2ban": {"fail2ban.service"}})
+        dropped = main.orphaned_services(items, plan, apt, {"unattended-upgrades (not in apt index)"})
+        self.assertEqual(dropped, {"unattended-upgrades": {"apt-daily-upgrade.timer"}})
         self.assertEqual(plan.services, {"docker.service"})
         plan = resolve(items, ["docker"], "server")
         self.assertEqual(main.orphaned_services(items, plan, apt, {"docker.io (not in apt index)"}),
