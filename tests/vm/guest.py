@@ -12,9 +12,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 STOP = threading.Event()
 TOOLS = {
-    "arch": "sudo pacman -Syu --noconfirm --needed git rsync python stow",
-    "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git rsync python3 stow",
-    "fedora": "sudo dnf -y install git-core rsync python3 stow",
+    "arch": "sudo pacman -Syu --noconfirm --needed git rsync python stow glib2 gsettings-desktop-schemas",
+    "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git rsync python3 stow libglib2.0-bin gsettings-desktop-schemas",
+    "fedora": "sudo dnf -y install git-core rsync python3 stow glib2 gsettings-desktop-schemas",
 }
 
 
