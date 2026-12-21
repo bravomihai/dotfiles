@@ -14,7 +14,7 @@ STOP = threading.Event()
 TOOLS = {
     "arch": "sudo pacman -Syu --noconfirm --needed git rsync python stow glib2 gsettings-desktop-schemas",
     "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git rsync python3 stow libglib2.0-bin gsettings-desktop-schemas",
-    "fedora": "sudo dnf -y install git-core rsync python3 stow glib2 gsettings-desktop-schemas",
+    "fedora": "sudo dnf -y install git-core rsync python3 stow glib2 gsettings-desktop-schemas /usr/bin/script",
 }
 
 
@@ -135,8 +135,7 @@ class Guest:
 
     def ready(self):
         self.wait(lambda: self.remote("true", check=False, timeout=12) == 0, 300, "SSH")
-        self.remote("cloud-init status --wait && "
-                    "sudo -n grep -qx dotfiles-test-lab /sys/class/dmi/id/product_serial", timeout=240)
+        self.remote("sudo -n grep -qx dotfiles-test-lab /sys/class/dmi/id/product_serial")
 
     def reboot(self):
         self.remote("cat /proc/sys/kernel/random/boot_id > ~/before-boot && sudo -n systemctl reboot", check=False)
@@ -145,7 +144,10 @@ class Guest:
         self.ready()
 
     def provision(self, distro, files):
+        self.remote("cloud-init status --wait", timeout=240)
         self.remote(TOOLS[distro], timeout=1200)
+        # Cloud-init already wrote networking and host keys. Never reprovision the snapshots.
+        self.remote("sudo -n touch /etc/cloud/cloud-init.disabled")
         self.remote("mkdir -p ~/dotfiles")
         run(["rsync", "-a", "--from0", "--files-from=-", "-e", shlex.join(self.ssh),
              str(ROOT) + "/", "tester@127.0.0.1:dotfiles/"], data=files, log=self.log)
