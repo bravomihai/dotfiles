@@ -1,17 +1,15 @@
-"""Who may sign updates: ~/.config/dotfiles/allowed_signers, built once from this machine's own key.
+"""Who may sign updates: ~/.config/dotfiles/allowed_signers, the one source of trust for install and sync.
 
-The list never comes from the repository, so no commit can add a signer. The first install writes it
-from `git config --global user.signingkey` (an SSH public key, a path to one, or a private key with a
-.pub beside it). Without a signing key auto-sync stays off. Add more keys to the file by hand.
+The installer creates it empty (only comments) when it is missing and never touches it again: the keys
+are the user's to add. It never comes from the repository, so no commit can add a signer. Auto-sync runs
+only while the file holds at least one valid key.
 """
+import base64
+import binascii
 import os
 from pathlib import Path
-import subprocess
 
 TYPES = ("ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-")
-HINT = ("Auto-sync stays off: no SSH signing key in your Git config. Set one, then run ./install.sh again:\n"
-        "  git config --global gpg.format ssh\n"
-        "  git config --global user.signingkey ~/.ssh/id_ed25519.pub")
 
 
 def path(env=None):
@@ -20,53 +18,69 @@ def path(env=None):
     return config / "dotfiles/allowed_signers"
 
 
-def git_config(key):
-    proc = subprocess.run(["git", "config", "--global", "--get", key], capture_output=True, text=True)
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
-def public_key(value):
-    """The `type base64` public key a user.signingkey value names, or None."""
-    value = value.strip()
-    if value.startswith("key::"):
-        value = value[5:].strip()
-    if not value:
-        return None
-    if not value.startswith(TYPES):
-        candidate = Path(value).expanduser()
-        if candidate.suffix != ".pub":
-            candidate = candidate.with_name(candidate.name + ".pub")
-        try:
-            value = candidate.read_text().strip()
-        except (OSError, ValueError):
-            return None
-    fields = value.split()
-    if len(fields) < 2 or not fields[0].startswith(TYPES):
-        return None
-    return f"{fields[0]} {fields[1]}"
-
-
-def machine_key():
-    # Git signs with OpenPGP unless told otherwise; only SSH signatures can be checked against this list.
-    if git_config("gpg.format") != "ssh":
-        return None
-    return public_key(git_config("user.signingkey"))
-
-
 def line(key):
     return f'* namespaces="git" {key}\n'
 
 
-def ensure(target=None):
-    """Write the signer list once. Returns the file, or None when this machine has no signing key."""
+HEADER = """\
+# Trusted signers for this machine's dotfiles auto-sync.
+#
+# Auto-sync only installs commits signed by one of the keys listed here. Nothing else adds keys:
+# not the installer, not the repository. Until this file holds a valid key, auto-sync stays off.
+#
+# One line per key: who (* for anyone), the namespace, then the public key as in its .pub file:
+#   * namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop
+#
+# Your public key is the .pub file next to the SSH key you sign commits with, for example
+# `cat ~/.ssh/id_ed25519.pub`, or `git config --global user.signingkey` on the machine you commit from.
+# A key kept in 1Password: open the SSH key item and copy its public key.
+# After adding a key, run ./install.sh again to start the auto-sync timer.
+"""
+
+def create(target=None):
+    """Create the list with only the comment header when it is missing; never touch an existing one."""
     target = target or path()
-    if target.is_file():
-        return target
-    key = machine_key()
-    if not key:
-        return None
+    if target.exists() or target.is_symlink():
+        return False
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x") as stream:
-        stream.write("# Keys whose signed commits auto-sync may apply. Written once by ./install.sh; edit freely.\n")
-        stream.write(line(key))
-    return target
+        stream.write(HEADER)
+    return True
+
+
+def keys(target=None):
+    """The valid public keys in the signer list; empty when it is missing or holds none.
+
+    A line is `principals [options] keytype base64 [comment]`, as git and ssh-keygen read it."""
+    target = target or path()
+    try:
+        text = target.read_text()
+    except (OSError, ValueError):
+        return []
+    found = []
+    for raw in text.splitlines():
+        fields = raw.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        for i, field in enumerate(fields[1:-1], 1):
+            if field.startswith(TYPES):
+                try:
+                    base64.b64decode(fields[i + 1], validate=True)
+                except (binascii.Error, ValueError):
+                    break
+                found.append(f"{field} {fields[i + 1]}")
+                break
+    return found
+
+
+def trusted(target=None):
+    return bool(keys(target))
+
+
+def hint(target=None):
+    """Why auto-sync is off and how to turn it on."""
+    target = target or path()
+    state = "has no valid key" if target.exists() else "doesn't exist"
+    return (f"Auto-sync stays off: {target} {state}. Add the public key that signs your commits,\n"
+            "one line per key (the key as in your .pub file), then run ./install.sh again:\n"
+            f"  {line('ssh-ed25519 AAAA…').strip()}")

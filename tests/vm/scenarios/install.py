@@ -7,15 +7,19 @@ HOST = {"DOTFILES_HOST": "vm"}
 
 def run():
     # Every profile's preview and config-only diff run in container CI on each distro; here, the real install.
-    # Like a first install: the machine's own SSH signing key becomes the auto-sync trust anchor.
+    # A server never commits: no Git signing key here. Its user writes the trusted public key into
+    # allowed_signers by hand before the first install, and that alone turns auto-sync on.
+    cmd("git", "config", "--global", "--unset-all", "user.signingkey", expected=(0, 5))
     (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
-    cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOME / ".ssh/signing")
-    cmd("git", "config", "--global", "gpg.format", "ssh")
-    cmd("git", "config", "--global", "user.signingkey", HOME / ".ssh/signing.pub")
-    install(env=HOST)
+    cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOME / ".ssh/author")
+    author = (HOME / ".ssh/author.pub").read_text().split()
+    signers = HOME / ".config/dotfiles/allowed_signers"
+    signers.parent.mkdir(parents=True, exist_ok=True)
+    signers.write_text(f'* namespaces="git" {author[0]} {author[1]}\n')
+    out = install(env=HOST)
+    assert "Auto-sync stays off" not in out, out
     assert json.loads((HOME / STATE).read_text())["profile"] == "dutchman"
-    signing = (HOME / ".ssh/signing.pub").read_text().split()[1]
-    assert signing in (HOME / ".config/dotfiles/allowed_signers").read_text()
+    assert signers.read_text() == f'* namespaces="git" {author[0]} {author[1]}\n', "installer rewrote allowed_signers"
 
 
 def after_reboot():

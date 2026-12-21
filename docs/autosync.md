@@ -34,13 +34,17 @@ You commit and push to `main`. When CI passes on a push to `main` (every contain
 
 A machine trusts the keys in its own `~/.config/dotfiles/allowed_signers`, never a file in the repo, so no commit can vouch for itself. Updates are checked with `git verify-commit` against that file.
 
-The first install writes it from `git config --global user.signingkey` (SSH keys only; set it up as in [forking.md](forking.md#2-set-up-commit-signing)). Without a key the install works as usual, auto-sync stays off, and the installer and `--health` say how to fix it: set the key and run `./install.sh` again.
+You fill it, on every machine, by hand. When the file is missing, the installer creates it with only a comment that explains what it is and the line format. It never writes a key into it, not even your own `user.signingkey`, and never changes it once it exists. A machine that never commits, such as a server, needs no signing key of its own, only this file.
 
-The file is never overwritten afterwards. To trust another key, for example a laptop that signs with its own, add a line by hand:
+Add one line per key you sign commits with, the public key as in its `.pub` file:
 
 ```text
-* namespaces="git" ssh-ed25519 AAAA…
+* namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… you@laptop
 ```
+
+Get the key with `cat ~/.ssh/id_ed25519.pub` on the machine you commit from, or copy it from your password manager's SSH key item. Then run `./install.sh` again to start the timer.
+
+Auto-sync runs only while the file holds at least one valid key; comments and malformed lines don't count. Without one, the install works as usual, the timer stays off, and the installer and `--health` print the path and the line format.
 
 This is why upstream changes must be merged locally with `git merge -S` and others' commits re-signed with `git cherry-pick -S` ([forking.md](forking.md#taking-upstream-changes)).
 

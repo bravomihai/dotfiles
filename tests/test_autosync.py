@@ -51,10 +51,11 @@ class SyncTests(unittest.TestCase):
         self.git("init", "-q", "--bare", "-b", "main", self.tmp / "origin.git", cwd=self.tmp)
         self.author = self.tmp / "author"
         self.git("clone", "-q", self.tmp / "origin.git", self.author, cwd=self.tmp)
-        # The machine trusts the key in its own config directory, written as the installer would.
-        self.git("config", "--global", "gpg.format", "ssh", cwd=self.tmp)
-        self.git("config", "--global", "user.signingkey", self.tmp / "good.pub", cwd=self.tmp)
-        self.signers = signers.ensure()
+        # The machine trusts the key its user wrote into its own allowed_signers; it has no signing key itself.
+        self.signers = signers.path()
+        signers.create(self.signers)
+        with self.signers.open("a") as stream:
+            stream.write(signers.line(" ".join((self.tmp / "good.pub").read_text().split()[:2])))
         script = self.author / "install.sh"
         report = {"schema_version": 1, "status": "ok", "pending": {}}
         script.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/.runs"\n'
@@ -158,13 +159,13 @@ class SyncTests(unittest.TestCase):
         self.assertIn("allowed_signers", note[1])
         self.assertEqual((self.machine / "file").read_text(), "init")
 
-    def test_signer_list_is_written_once_from_the_signing_key(self):
-        pub = (self.tmp / "good.pub").read_text().split()
-        self.assertEqual(self.signers, self.tmp / "cfg/dotfiles/allowed_signers")
-        self.assertIn(signers.line(f"{pub[0]} {pub[1]}"), self.signers.read_text())
-        self.signers.write_text("# edited\n")
-        self.assertEqual(signers.ensure(), self.signers)
-        self.assertEqual(self.signers.read_text(), "# edited\n")
+    def test_a_list_without_a_valid_key_means_no_sync(self):
+        self.commit("good", "second")
+        self.signers.write_text(signers.HEADER)
+        status, note = self.run_sync()
+        self.assertEqual(status, 1)
+        self.assertIn("has no valid key", note[1])
+        self.assertEqual((self.machine / "file").read_text(), "init")
 
     def test_disabled_in_config_does_nothing(self):
         self.commit("good", "second")
@@ -194,30 +195,33 @@ class SyncTests(unittest.TestCase):
         self.assertEqual((self.machine / "file").read_text(), "local edit")
 
 
-class SigningKeyTests(unittest.TestCase):
-    def test_key_forms(self):
+class SignerListTests(unittest.TestCase):
+    def test_created_once_with_only_comments(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pub = Path(tmp) / "id.pub"
-            pub.write_text("ssh-ed25519 AAAAkey comment\n")
-            for value in ("ssh-ed25519 AAAAkey", "key::ssh-ed25519 AAAAkey", str(pub), str(Path(tmp) / "id")):
-                self.assertEqual(signers.public_key(value), "ssh-ed25519 AAAAkey", value)
-            for value in ("", "0xDEADBEEF", str(Path(tmp) / "missing"), "ssh-ed25519"):
-                self.assertIsNone(signers.public_key(value), value)
+            target = Path(tmp) / "dotfiles/allowed_signers"
+            self.assertTrue(signers.create(target))
+            self.assertEqual(target.read_text(), signers.HEADER)
+            self.assertTrue(all(not l.strip() or l.startswith("#") for l in target.read_text().splitlines()))
+            self.assertEqual(signers.keys(target), [])
+            self.assertIn("has no valid key", signers.hint(target))
+            target.write_text("mine\n")
+            self.assertFalse(signers.create(target))
+            self.assertEqual(target.read_text(), "mine\n")
+            self.assertIn("doesn't exist", signers.hint(Path(tmp) / "missing"))
 
-    def test_only_ssh_signing_counts(self):
-        def config(values):
-            return lambda key: values.get(key, "")
-        with patch.object(signers, "git_config", config({"user.signingkey": "ssh-ed25519 AAAAkey"})):
-            self.assertIsNone(signers.machine_key())
-        with patch.object(signers, "git_config", config({"gpg.format": "ssh", "user.signingkey": "ssh-ed25519 AAAAkey"})):
-            self.assertEqual(signers.machine_key(), "ssh-ed25519 AAAAkey")
-        with tempfile.TemporaryDirectory() as tmp, patch.object(signers, "git_config", config({})):
-            self.assertIsNone(signers.ensure(Path(tmp) / "allowed_signers"))
-            self.assertFalse((Path(tmp) / "allowed_signers").exists())
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_only_well_formed_key_lines_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "allowed_signers"
+            target.write_text(
+                "# * namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"
+                "\n"
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"                       # no principal
+                "* namespaces=\"git\" ssh-ed25519 AAAA…\n"                 # placeholder, not base64
+                "* namespaces=\"git\" ssh-ed25519\n"                       # no key
+                "* namespaces=\"git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@laptop\n"
+                "me@pi ecdsa-sha2-nistp256 AAAAE2VjZHNh\n")
+            self.assertEqual(signers.keys(target), ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5", "ecdsa-sha2-nistp256 AAAAE2VjZHNh"])
+            self.assertFalse(signers.trusted(Path(tmp) / "missing"))
 
 
 class BranchDefaultTests(unittest.TestCase):

@@ -239,7 +239,7 @@ def health_command(args, items, profiles, parser):
         if not roots:
             raise ValueError("No compatible modules")
         plan = resolve(items, roots, variant, choose, profile=profile or config["profile"] or previous.get("profile"))
-        if "autosync" in plan.modules and not (config["autosync"]["enabled"] and signers.path().is_file()):
+        if "autosync" in plan.modules and not (config["autosync"]["enabled"] and signers.trusted()):
             plan.user_services.discard("dotfiles-sync.timer")  # Off by design; automation.signers says why.
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
         report.scope = dict(profile=profile, variant=variant, modules=list(plan.modules),
@@ -547,18 +547,17 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         marker = "[x]" if key in roots else "[+]"
         reason = reasons(plan, key)
         report(f"  {marker} {key}", ", ".join(selected), "← " + reason if reason else "")
-    # Auto-sync trusts only this machine's own key. Without one it stays off.
-    new_signer = None
+    # Auto-sync trusts only the keys the user put in this machine's allowed_signers. The installer creates
+    # the file with an explanatory comment when it is missing and never writes a key into it.
+    new_signers = "autosync" in plan.modules and not args.remove and not signers.path().exists()
+    if new_signers:
+        report(f"Create {signers.path()} (comments only: you add your signing keys)", keep=True)
     if "autosync" in plan.modules and not config["autosync"]["enabled"]:
         plan.user_services.discard("dotfiles-sync.timer")
         report(f"Auto-sync is off in {machine.path()}", keep=True)
-    elif "autosync" in plan.modules and not args.remove and not signers.path().is_file():
-        new_signer = signers.machine_key()
-        if new_signer:
-            report(f"Auto-sync signer: {signers.path()} from your Git signing key", keep=True)
-        else:
-            plan.user_services.discard("dotfiles-sync.timer")
-            report(signers.HINT, keep=True)
+    elif "autosync" in plan.modules and not args.remove and not signers.trusted():
+        plan.user_services.discard("dotfiles-sync.timer")
+        report(signers.hint(), keep=True)
     if args.remove:
         remaining = [k for k in previous.get("roots", []) if k not in roots]
         if remaining:
@@ -642,7 +641,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             report("Rebuild initramfs:", " ".join(image_tool.rebuild), keep=True)
         report("Early RGB stays opt-in: kernel command line and preset are yours to change. See docs/install.md#hardware-notes.", keep=True)
     packages_pending = request.pending
-    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signer)
+    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signers)
     if short:
         # Clear what a menu left below the cursor (consoles without an alternate screen keep it).
         print("\x1b[J", end="")
@@ -682,8 +681,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
-    if new_signer:
-        signers.ensure()
+    if new_signers:
+        signers.create()
     reporter = progress.configure(state_dir(home), summary)
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
         # Every question comes before the first step, so a run never stops halfway.

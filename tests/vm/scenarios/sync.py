@@ -18,17 +18,25 @@ def updates(tmp):
     remote = tmp / "remote.git"
     for name in ("trusted", "unknown"):
         cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp / name)
-    # Trust comes from this machine's own signing key, the way a user's first install sets it up.
+    # Trust is only what the user writes into allowed_signers. A first install creates it with comments only,
+    # and auto-sync stays off, even with a signing key in the Git config, until a key is added by hand.
     cmd("git", "config", "--global", "gpg.format", "ssh")
     cmd("git", "config", "--global", "user.signingkey", tmp / "trusted.pub")
-    install("autosync", "--configs-only")
     signers = HOME / ".config/dotfiles/allowed_signers"
+    signers.unlink(missing_ok=True)
+    assert "Auto-sync stays off" in install("autosync", "--configs-only")
+    header = signers.read_text()
+    assert header.startswith("#") and all(l.startswith("#") or not l.strip() for l in header.splitlines()), header
+    trusted = (tmp / "trusted.pub").read_text().split()
+    signers.write_text(header + f'* namespaces="git" {trusted[0]} {trusted[1]}\n')
+    assert "Auto-sync stays off" not in install("autosync", "--configs-only")
+    assert signers.read_text().endswith(f"{trusted[1]}\n")
     config = (HOME / ".config/dotfiles/config.toml").read_text()
-    assert 'remote = "origin"' in config and 'branch = "main"' in config, config
-    assert (tmp / "trusted.pub").read_text().split()[1] in signers.read_text()
+    # No checkout yet, so auto-sync defaults to stable, the branch CI fast-forwards; this remote serves it.
+    assert 'remote = "origin"' in config and 'branch = "stable"' in config, config
     assert not Path(".git").exists() and not Path(".allowed_signers").exists()
-    cmd("git", "init", "-b", "main")
-    cmd("git", "init", "--bare", "-b", "main", remote)
+    cmd("git", "init", "-b", "stable")
+    cmd("git", "init", "--bare", "-b", "stable", remote)
 
     def git(*args, **kwargs):
         return cmd("git", *args, echo=False, **kwargs)
@@ -39,7 +47,7 @@ def updates(tmp):
     git("add", "-A")
     git("commit", "-S", "-m", "test: seed lab")
     git("remote", "add", "origin", remote)
-    git("push", "-u", "origin", "main")
+    git("push", "-u", "origin", "stable")
     marker = Path(".git/dotfiles-sync-pending")
     target = HOME / ".config/bash/lab"
 
@@ -53,8 +61,8 @@ def updates(tmp):
         sign = ["-S"] if signer else []
         tip = git("-c", f"user.signingkey={tmp / signer}", "commit-tree", tree, "-p", "HEAD",
                   *sign, "-m", "test: " + name)
-        # Each candidate replaces main in the guest-only remote, the branch config.toml follows.
-        git("push", "--force", "origin", f"{tip}:refs/heads/main")
+        # Each candidate replaces stable in the guest-only remote, the branch config.toml follows.
+        git("push", "--force", "origin", f"{tip}:refs/heads/stable")
         return tip
 
     def auto(code, message):

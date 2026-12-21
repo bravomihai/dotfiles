@@ -65,7 +65,7 @@ def decide(behind, ahead, dirty, signed):
 def verify(rev):
     # Only this machine's own list: nothing fetched can add a signer.
     trusted = signers.path()
-    if not trusted.is_file():
+    if not signers.trusted(trusted):
         return False
     proc = git("-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={trusted}",
                "verify-commit", rev, check=False)
@@ -73,8 +73,9 @@ def verify(rev):
 
 
 def sync():
-    if not signers.path().is_file():
-        notify("dotfiles sync skipped", f"no {signers.path()}: run ./install.sh with an SSH signing key set")
+    if not signers.trusted():
+        state = "has no valid key" if signers.path().exists() else "is missing"
+        notify("dotfiles sync skipped", f"{signers.path()} {state}: ./install.sh --health autosync says how to fix it")
         return 1
     config = settings()
     if not config["enabled"]:

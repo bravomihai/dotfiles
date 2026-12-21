@@ -167,8 +167,9 @@ def automation(report, home):
                    "Set enabled = true under [autosync] to turn it on.")
         return
     trusted = signers.path()
-    if not trusted.is_file():
-        report.add("automation.signers", "warn", f"Auto-sync is off: no signer list at {trusted}.", signers.HINT)
+    if not signers.trusted(trusted):
+        state = "has no valid key" if trusted.exists() else "doesn't exist"
+        report.add("automation.signers", "warn", f"Auto-sync is off: {trusted} {state}.", signers.hint(trusted))
         return
     if not (ROOT / ".git").exists():
         report.add("automation.git", "skip", "No Git metadata in this copy.",

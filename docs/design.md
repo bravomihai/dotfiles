@@ -252,7 +252,7 @@ Use `--diff --dry-run` for read-only inspection. `--sync` verifies the user sett
 
 **Decisions.**
 - No `.local` override files anywhere (`~/.gitconfig.local`, `~/.config/bash/local.sh` and `local_files` are gone). Per-machine values are profile settings; the machine's own choices are `~/.config/dotfiles/config.toml`.
-- The installer writes only two local files of its own: `config.toml` and `allowed_signers`, both outside the repo.
+- The installer writes only two local files of its own, both outside the repo: `config.toml`, and `allowed_signers`, which it only creates with an explanatory comment and never puts a key into.
 - `--adopt` (§4) still refuses secret-looking names and everything in `ignore.toml`.
 
 ## 9. CI and testing
@@ -303,7 +303,7 @@ sequenceDiagram
 | Pi | daily poll |
 
 **Decisions.**
-- Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the first install writes from the machine's own `user.signingkey` (SSH only). The repository carries no signer list, so no commit, fetched or local, can add a signer. No signing key: the timer stays off and the installer and `--health` say how to set one.
+- Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the user fills by hand; the installer only creates it with a comment when it is missing. The repository carries no signer list, so no commit, fetched or local, can add a signer. No valid key in it: the timer stays off and the installer and `--health` show the path and line format.
 - Remote, branch and on/off come from `config.toml`; a checkout on another branch is skipped with a notification.
 - Dirty tree or diverged branch → skip and notify, never stash or reset.
 - Sync checks packages, `/etc`, services and groups without sudo. It returns manual actions as structured data even when the user settings were already current. A failed verification or malformed result keeps the retry marker.
@@ -376,7 +376,7 @@ The Pi is blocked on steps 2 and 3.
 | Restore and `selection.json` | not rolled back | `--diff --dry-run` after restore shows the difference |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
-| Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, written once from the machine's own SSH `user.signingkey`, never read from the repository; no key, no timer | a commit can't add a signer, and a fork trusts its owner's key without editing a tracked file |
+| Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, filled by the user only (the installer creates it with a comment), never read from the repository; no valid key, no timer | a commit can't add a signer, a machine that never commits needs no signing key, and nothing trusts a key behind the user's back |
 | VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
 | arm64 CI | not done | Pi profile is tested on the Pi |
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; the installer installs only what modules need, and personal apps are the user's job (no extra-packages list, no `packages` in profiles) |

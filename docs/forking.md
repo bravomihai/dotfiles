@@ -16,7 +16,7 @@ git remote add upstream https://github.com/bravomihai/dotfiles.git
 
 ## 2. Set up commit signing
 
-Auto-sync only applies commits signed by a key the machine trusts, and the first install builds that trust from your Git signing key ([autosync.md](autosync.md)). Set it up before installing, in your own `~/.gitconfig`, which the Git module never touches:
+Auto-sync only applies commits signed by a key listed in the machine's own `~/.config/dotfiles/allowed_signers`. You add that key yourself on every machine, including ones that never commit ([autosync.md](autosync.md#trust)). On the machine you commit from, set up signing in your own `~/.gitconfig`, which the Git module never touches:
 
 ```bash
 git config --global gpg.format ssh
@@ -24,7 +24,14 @@ git config --global user.signingkey ~/.ssh/id_ed25519.pub
 git config --global commit.gpgsign true
 ```
 
-`user.signingkey` may be a public key file, a private key with its `.pub` next to it, or the literal `ssh-ed25519 AAAA…` key. Your `user.name` and `user.email` belong in the same file.
+Your `user.name` and `user.email` belong in the same file. Then put the public key in `allowed_signers` on each machine:
+
+```bash
+mkdir -p ~/.config/dotfiles
+echo "* namespaces=\"git\" $(cut -d' ' -f1,2 ~/.ssh/id_ed25519.pub)" >> ~/.config/dotfiles/allowed_signers
+```
+
+On other machines, paste the same line into that file by hand.
 
 ## 3. Create your profile
 

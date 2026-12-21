@@ -317,19 +317,27 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((self.home/".config/openrgb").exists())
 
     @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen needed")
-    def test_autosync_trusts_only_this_machines_key(self):
+    def test_autosync_trusts_only_keys_the_user_lists(self):
         signers = self.home / ".config/dotfiles/allowed_signers"
-        self.assertIn("Auto-sync stays off", self.cli("autosync", "--configs-only", "--dry-run"))
-        self.cli("autosync", "--configs-only")
-        self.assertFalse(signers.exists())
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.home / "key"], check=True)
+        # A signing key in the Git config is never copied in: the list is the user's to fill.
         (self.home / ".gitconfig").write_text(f"[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = {self.home}/key.pub\n")
-        self.assertIn("Auto-sync signer", self.cli("autosync", "--configs-only", "--dry-run"))
+        self.assertIn("Auto-sync stays off", self.cli("autosync", "--configs-only", "--dry-run"))
         self.assertFalse(signers.exists())
-        self.cli("autosync", "--configs-only")
+        out = self.cli("autosync", "--configs-only")
+        self.assertIn(f"Create {signers}", out)
+        self.assertIn("Auto-sync stays off", out)
+        header = signers.read_text()
+        self.assertTrue(header.startswith("# Trusted signers"))
+        self.assertNotIn((self.home / "key.pub").read_text().split()[1], header)
+        self.assertIn("Auto-sync stays off", self.cli("autosync", "--configs-only"))
+        self.assertEqual(signers.read_text(), header)
         key = (self.home / "key.pub").read_text().split()
-        self.assertIn(f'* namespaces="git" {key[0]} {key[1]}', signers.read_text())
-        self.assertIn("Already up to date", self.cli("autosync", "--configs-only"))
+        signers.write_text(header + f'* namespaces="git" {key[0]} {key[1]}\n')
+        (self.home / ".gitconfig").unlink()
+        out = self.cli("autosync", "--configs-only")
+        self.assertNotIn("Auto-sync stays off", out)
+        self.assertEqual(signers.read_text(), header + f'* namespaces="git" {key[0]} {key[1]}\n')
 
     def test_machine_config_holds_the_profile(self):
         config = self.home / ".config/dotfiles/config.toml"

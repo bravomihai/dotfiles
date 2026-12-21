@@ -53,7 +53,7 @@ class HealthCLI(unittest.TestCase):
     def test_autosync_off_without_signer_list_or_by_config(self):
         _, checks = self.report("autosync")
         self.assertEqual(checks["automation.signers"]["status"], "warn")
-        self.assertIn("user.signingkey", checks["automation.signers"]["fix"])
+        self.assertIn('* namespaces="git" ssh-ed25519', checks["automation.signers"]["fix"])
         self.assertNotIn("services.user.dotfiles-sync.timer", checks)
         config = self.home / ".config/dotfiles/config.toml"
         config.parent.mkdir(parents=True)
