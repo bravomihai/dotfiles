@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VM layer (DESIGN.md §9): boot a cloud image with cloud-init, do a real install of the
-# dutchman profile, then verify services, --check and --health after reboot.
+# dutchman profile, then verify services, --sync and --health after reboot.
 # Needs qemu-system-x86_64, qemu-img, cloud-localds (cloud-image-utils), ssh and /dev/kvm.
 # Usage: tests/vm.sh debian|arch   (downloads the image into $VM_CACHE, default ~/.cache/dotfiles-vm)
 set -euo pipefail
@@ -56,11 +56,34 @@ for _ in $(seq 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
 # Services the plan enabled must be running, and the plan must have converged.
 ssh_vm 'for unit in docker.service dotfiles-firewall.service; do systemctl is-active --quiet "$unit" ||
         { echo "inactive: $unit"; exit 1; }; done; systemctl --user is-active --quiet dotfiles-sync.timer'
-ssh_vm 'cd dotfiles && DOTFILES_HOST=vm ./install.sh --check'
 # Verify structured diagnostics after reboot. Older distro Neovim builds may lack vim.pack.
 ssh_vm 'cd dotfiles && DOTFILES_HOST=vm python3 -' <<'PY'
 import json
+from pathlib import Path
 import subprocess
+
+def sync(*args):
+    run = subprocess.run(["./install.sh", "--sync", "--json", *args], input="", capture_output=True,
+                         text=True, timeout=90)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+# First prove convergence, then repair a missing link and check idempotence.
+state = Path.home() / ".local/state/dotfiles/selection.json"
+saved = state.read_bytes()
+preview = sync("--dry-run")
+assert preview["status"] == "preview" and not any(preview[k] for k in ("files", "settings", "pending")), preview
+link = Path.home() / ".bashrc"
+assert link.is_symlink()
+link.unlink()
+assert sync("--dry-run")["files"] == [".bashrc"] and not link.exists()
+repaired = sync()
+assert repaired["status"] == "ok" and repaired["files"] == [".bashrc"] and link.is_file(), repaired
+again = sync()
+assert again["status"] == "ok" and not again["files"] and not again["settings"], again
+assert state.read_bytes() == saved
+print("VM sync verified")
 
 run = subprocess.run(["./install.sh", "--health", "--json"], capture_output=True, text=True, timeout=90)
 assert run.returncode in (0, 1), run.stderr

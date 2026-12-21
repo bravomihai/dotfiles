@@ -61,7 +61,7 @@ class BootstrapTests(unittest.TestCase):
             sudo = Path(tmp)/"sudo"
             sudo.write_text("#!/bin/sh\necho unexpected\n")
             sudo.chmod(0o755)
-            for flag in ("--sync", "--dry-run", "--check", "--configs-only", "--list", "--help"):
+            for flag in ("--sync", "--dry-run", "--health", "--configs-only", "--list", "--help"):
                 proc = subprocess.run([ROOT/"install.sh", flag], env=dict(os.environ, PATH=tmp),
                                       capture_output=True, text=True)
                 self.assertIn("Python 3.11+", proc.stderr)

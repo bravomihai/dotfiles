@@ -1,5 +1,5 @@
 name = "Git"
-# Identity and signing stay in your private ~/.gitconfig.local (--check mentions it when missing).
+# Identity and signing stay in your private ~/.gitconfig.local (--diff --dry-run mentions it when missing).
 category = "Shell"
 packages = ["git"]
 local_files = [".gitconfig.local"]

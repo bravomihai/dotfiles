@@ -81,7 +81,6 @@ def main():
     mode.add_argument("--restore", nargs="?", const="latest", metavar="RUN",
                       help="undo the home changes of an earlier run (default: the latest)")
     mode.add_argument("--sync", action="store_true", help="refresh and verify user settings, then report pending system changes")
-    mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
     mode.add_argument("--unmanaged", action="store_true", help="list config in ~ and ~/.config that no module owns")
     mode.add_argument("--adopt", metavar="PATH", help="copy ~/PATH into a new module and link it back (never commits)")
     mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
@@ -111,9 +110,7 @@ def dispatch(args, items, profiles, parser):
         return restore_command(args, parser)
     if args.unmanaged or args.adopt:
         return adopt_command(args, parser, items)
-    # --diff inspects exactly like --check, then shows and resolves the details.
-    args.check = args.check or args.diff
-    if args.list and (args.sync or args.check or args.remove):
+    if args.list and (args.sync or args.diff or args.remove):
         parser.error("--list combines only with --restore")
     if args.list:
         for key, spec in items.items():
@@ -143,9 +140,9 @@ def dispatch(args, items, profiles, parser):
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
     nav = menu.Navigation()
     # A run that can install asks for sudo up front, before the menu, so the kernel can be kept off
-    # a text console for the whole run. Previews, checks and user-file-only runs never need it.
+    # a text console for the whole run. Previews, diffs and user-file-only runs never need it.
     early = (sys.stdin.isatty() and os.geteuid() != 0
-             and not (args.check or args.dry_run or args.configs_only or args.sync or args.remove))
+             and not (args.diff or args.dry_run or args.configs_only or args.sync or args.remove))
     if early:
         progress.sudo_keepalive()
     with progress.quiet_console() if early else contextlib.nullcontext():
@@ -305,7 +302,7 @@ def restore_command(args, parser):
     if input("Restore these files? [y/N] ").strip().lower() != "y":
         raise SystemExit("Cancelled.")
     restore.apply(home, run, remove, put_back)
-    print("Done. The saved selection is unchanged; run --check to compare.")
+    print("Done. The saved selection is unchanged. Run ./install.sh --diff --dry-run to compare.")
     return 1 if conflicts else None
 
 
@@ -327,7 +324,7 @@ def upgrade_selection(previous):
 
 
 def forget_removed(previous, items):
-    """Modules deleted from the repo vanish from the saved selection instead of breaking --sync/--check."""
+    """Modules deleted from the repo vanish from the saved selection instead of breaking --sync/--diff."""
     gone = set()
     for entry in [previous, *previous.get("others", {}).values()]:
         if not entry:
@@ -427,7 +424,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     profile = args.profile
     notes = []
     scope = set(args.modules) if args.sync and args.modules else None
-    replay = args.sync or (args.check and not profile and not args.modules)
+    replay = args.sync or (args.diff and not profile and not args.modules)
     if replay:
         if not previous:
             parser.error("No saved selection. Apply a profile or module first.")
@@ -439,7 +436,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         profile = host.profile
         notes.append(f"Profile: {profile} (from hosts/{host.path.name})")
     if not replay and not profile and not args.modules:
-        if args.check:
+        if args.diff:
             parser.error("specify modules or --profile for noninteractive inspection")
         last = previous.get("profile")
         if last not in profiles:
@@ -458,7 +455,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     variant = preset.get("variant", args.variant or previous.get("variant", "generic"))
     if variant not in VARIANTS:
         parser.error("invalid profile variant")
-    interactive = args.interactive or (profile and not args.check and (not args.dry_run or not args.profile))
+    interactive = args.interactive or (profile and not args.diff and (not args.dry_run or not args.profile))
     saved = selection_for(previous, variant)
     nav.saved = {**saved.get("options", {}), **saved.get("preferences", {})}
     nav.preferences = {}
@@ -505,7 +502,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         roots = plan.independent(roots)
 
     def save_selection():
-        if args.sync or args.dry_run or args.check:
+        if args.sync or args.dry_run or args.diff:
             return
         preferences = {**saved.get("preferences", {}), **plan.modules, **nav.preferences}
         if not profile and saved:
@@ -519,7 +516,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
 
     summary = notes + [f"Variant: {variant}"]
     # Applying in a terminal shows a short plan; the full one goes to the log. Previews and pipes get it all.
-    short = sys.stdout.isatty() and not (args.dry_run or args.check)
+    short = sys.stdout.isatty() and not (args.dry_run or args.diff)
     brief = notes + [f"Variant: {variant}"]
     if backend is None and not args.configs_only:
         summary.append("No supported package manager found. User settings only.")
@@ -637,7 +634,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.", keep=True)
     packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop or groups or user_units)
-    if args.check:
+    if args.diff:
         # Hint only: hand-written local files are optional and never change the exit code.
         for rel, module in sorted(plan.local_files.items()):
             if not (home / rel).exists():
@@ -660,7 +657,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if args.sync:
             print("User settings: Already up to date.")
             return finish_sync()
-        if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
+        if interactive and not args.dry_run and not args.diff and not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
         save_selection()
         print("Already up to date.")
@@ -671,8 +668,6 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
                    for dest, src in system.items()}
         left = drift.run(plan, home, system, ask, image_tool=image_tool, feeds_image=feeds_image, reloads=reloads)
         return left or int(bool(packages_pending or services or groups or user_units or desktop))
-    if args.check:
-        return 1
     if args.dry_run:
         return finish_sync() if args.sync else None
     if os.geteuid() == 0:
@@ -702,7 +697,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if not kernel_replaced():
             raise ValueError("Check systemd service status")
         print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
-              "then run ./install.sh --check")
+              "then run ./install.sh --health")
     save_selection()
     print(f"Full log: {reporter.log_path}")
     if args.sync:

@@ -116,7 +116,7 @@ def files(report, plan, home):
         checked = len(entries) - len(unreadable)
         if checked:
             report.test(key, not drift, f"{checked} match", "Missing or changed " + ", ".join(sorted(drift)),
-                        "Review ./install.sh --check and back up local edits before applying changes.",
+                        "Review ./install.sh --diff --dry-run and back up local edits before applying changes.",
                         "warn" if kind == "system" else "fail")
     if plan.gsettings:
         pending = preferences.changes(plan.gsettings)

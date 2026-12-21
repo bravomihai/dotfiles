@@ -1,6 +1,6 @@
 name: VM install
 
-# Manual only: a real install of the server profile in a KVM guest, then --check.
+# Manual only: install dutchman in KVM, reboot, verify sync and inspect health.
 on:
   workflow_dispatch:
 

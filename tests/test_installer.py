@@ -32,7 +32,7 @@ class InstallerTests(unittest.TestCase):
         self.cli("kitty", "--configs-only")
         self.assertTrue((self.home/".config/kitty/kitty.conf").is_symlink())
         self.assertFalse((self.home/".config/hypr").exists())
-        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+        self.assertIn("Already up to date", self.cli("--diff", "--dry-run", "--configs-only"))
 
     def test_duplicate_dependency(self):
         plan = resolve(catalog(), ["waybar", "rofi", "hyprland"], "desktop")
@@ -74,7 +74,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("No saved selection", self.cli("--sync", status=2))
         self.cli("kitty", "--configs-only")
         self.assertIn("Not in saved selection", self.cli("--sync", "nvim", status=2))
-        for args in [("-i",), ("--profile", "blackpearl"), ("--variant", "desktop"), ("--check",)]:
+        for args in [("-i",), ("--profile", "blackpearl"), ("--variant", "desktop"), ("--diff",)]:
             self.cli("--sync", *args, status=2)
 
     def test_background_sync_refreshes_only_unedited_generated_files(self):
@@ -159,7 +159,7 @@ class InstallerTests(unittest.TestCase):
         setting("set", "color-scheme", "default")
         self.cli("--sync", "kitty")
         self.assertIn("prefer-dark", self.cli("--sync", "gtk", "--dry-run"))
-        self.cli("--check", "--configs-only", status=1)
+        self.cli("--diff", "--dry-run", "--configs-only", status=1)
         self.assertEqual(setting("get", "color-scheme"), "'default'")
         self.cli("--sync", "gtk")
         self.assertEqual(setting("get", "color-scheme"), "'prefer-dark'")
@@ -181,7 +181,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('["python"] = true', settings)
         self.assertIn('["cpp"] = false', settings)
         self.assertFalse((self.home/".clang-format").exists())
-        self.cli("--check", "--configs-only")
+        self.cli("--diff", "--dry-run", "--configs-only")
 
     def test_backup_reapply_and_detach(self):
         rc = self.home/".bashrc"
@@ -231,7 +231,7 @@ class InstallerTests(unittest.TestCase):
         for profile, variant in [("generic", "generic"), ("silentmary", "laptop"), ("blackpearl", "desktop")]:
             with self.subTest(profile=profile):
                 self.cli("--profile", profile, "--configs-only", answers="\n\n\n\ny\n")
-                self.cli("--check", "--configs-only")
+                self.cli("--diff", "--dry-run", "--configs-only")
                 self.verify_hypr()
                 bar = json.loads((self.home/".config/waybar/layout.jsonc").read_text())
                 self.assertEqual("battery" in bar["modules-right"], variant == "laptop")
@@ -254,7 +254,7 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("on-click", bar["network"])
         self.assertNotIn("pulseaudio", bar)
         self.assertFalse((self.home/".config/rofi").exists())
-        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+        self.assertIn("Already up to date", self.cli("--diff", "--dry-run", "--configs-only"))
 
     def test_waybar_no_actions(self):
         plan = resolve(catalog(), ["waybar"], "laptop", lambda *_: ["network", "audio"])
@@ -283,7 +283,7 @@ class InstallerTests(unittest.TestCase):
         old.pop("version")
         old["options"]["waybar"] = []
         state.write_text(json.dumps(old))
-        self.assertIn("Already up to date", self.cli("--check", "--configs-only"))
+        self.assertIn("Already up to date", self.cli("--diff", "--dry-run", "--configs-only"))
         self.assertIn("Still required", self.cli("--remove", "rofi", status=1))
 
     def test_dependency_removal_guard(self):
@@ -506,7 +506,7 @@ class AppRemovalTests(unittest.TestCase):
         data["roots"].append("chatgpt")
         data["options"]["chatgpt"] = []
         state.write_text(json.dumps(data))
-        out = self.cli("--check", "--configs-only")
+        out = self.cli("--diff", "--dry-run", "--configs-only")
         self.assertIn("dropped from the saved selection: chatgpt", out)
 
     def test_extra_packages_file(self):

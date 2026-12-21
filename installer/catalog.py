@@ -182,7 +182,7 @@ class Plan:
     groups: set = field(default_factory=set)
     reload: set = field(default_factory=set)
     user_services: set = field(default_factory=set)
-    # Optional hand-written files (secrets, identity) that --check mentions when missing.
+    # Optional hand-written files (secrets, identity) that --diff --dry-run mentions when missing.
     local_files: dict = field(default_factory=dict)
     links: dict = field(default_factory=dict)
     gsettings: dict = field(default_factory=dict)

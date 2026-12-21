@@ -91,7 +91,7 @@ class HealthCLI(unittest.TestCase):
 
     def test_conflicting_modes(self):
         for args in [("--json",), ("--health", "--sync"), ("--health", "-i"),
-                     ("--health", "--profile", "generic", "git"), ("--health", "--check"),
+                     ("--health", "--profile", "generic", "git"), ("--health", "--sync"),
                      ("--health", "unknown")]:
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args).returncode, 2)
