@@ -15,5 +15,11 @@ jobs:
         image: ["archlinux:latest", "fedora:latest", "debian:stable"]
     container: ${{ matrix.image }}
     steps:
+      # Without git in the image, actions/checkout downloads a tarball with no .git.
+      - name: Install git
+        run: |
+          if command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed git
+          elif command -v dnf >/dev/null; then dnf install -y -q git-core
+          else apt-get update -qq && apt-get install -y -qq git; fi
       - uses: actions/checkout@v6
       - run: tests/ci.sh

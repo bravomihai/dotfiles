@@ -53,16 +53,23 @@ def sources():
     return content.getvalue()
 
 
+def checkout():
+    """The tested commit and whether the tree differed from it; null for a tree without Git metadata (a tarball)."""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=guest.ROOT, capture_output=True, text=True)
+    if head.returncode:
+        return {"commit": None, "dirty": None}
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=guest.ROOT, capture_output=True, text=True)
+    return {"commit": head.stdout.strip(), "dirty": bool(status.stdout)}
+
+
 class Results:
     def __init__(self, path, distros, scenarios):
         self.path = path
         self.lock = threading.Lock()
         self.start = time.monotonic()
         self.rows = {s: {d: {"status": "WAIT"} for d in distros} for s in ("provision", *scenarios)}
-        self.meta = {"schema_version": 1, "commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=guest.ROOT, text=True).strip(),
-            "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=guest.ROOT)),
-            "images": {d: images.IMAGES[d][2] for d in distros}, "results": self.rows}
+        self.meta = {"schema_version": 1, **checkout(),
+                     "images": {d: images.IMAGES[d][2] for d in distros}, "results": self.rows}
 
     def update(self, distro, stage, status, seconds=0, detail=""):
         with self.lock:

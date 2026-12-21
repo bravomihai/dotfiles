@@ -257,6 +257,11 @@ class ResultTests(unittest.TestCase):
     def data(self):
         return json.loads((self.path / "result.json").read_text())
 
+    def test_a_tree_without_git_metadata_still_reports(self):
+        failed = subprocess.CompletedProcess([], 128, "", "fatal: not a git repository")
+        with mock.patch.object(runner.subprocess, "run", return_value=failed):
+            self.assertEqual(runner.checkout(), {"commit": None, "dirty": None})
+
     def test_pass_and_skip_exit_zero(self):
         for distro in ("arch", "debian"):
             for stage, status in (("provision", "PASS"), ("install", "PASS"), ("boot", "SKIP")):
@@ -265,7 +270,9 @@ class ResultTests(unittest.TestCase):
         data = self.data()
         self.assertEqual(data["schema_version"], 1)
         self.assertEqual(data["results"]["boot"]["debian"], {"status": "SKIP", "seconds": 1.23, "detail": "detail"})
-        self.assertRegex(data["commit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(data["commit"] is None, runner.checkout()["commit"] is None)
+        if data["commit"] is not None:
+            self.assertRegex(data["commit"], r"^[0-9a-f]{40}$")
         self.assertIn("dirty", data)
 
     def test_failures_and_unfinished_cells_exit_one(self):
