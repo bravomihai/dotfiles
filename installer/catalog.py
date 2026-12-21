@@ -139,12 +139,13 @@ def catalog(root=ROOT):
     return result
 
 
-def options_for(item, variant, machine=None):
+def options_for(item, variant, machine=None, *, check_packages=True):
     result = {}
     for key, spec in item.get("options", {}).items():
         parent = key.rpartition(".")[0]
         if (not parent or parent in result) and available(
-                spec, variant, machine, core=spec.get("packages", []), names=item.get("package_names", {})):
+                spec, variant, machine, core=spec.get("packages", []) if check_packages else [],
+                names=item.get("package_names", {})):
             result[key] = spec
     return result
 
@@ -271,11 +272,11 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             for dep in override.get("dependencies", []):
                 require(key, dep)
         if not graph_only and (file_scope is None or key in file_scope):
-            collect_files(item, base, extra, options, active)
+            collect_files(item, base, extra, active)
         plan.modules[key] = active
         visiting.pop()
 
-    def collect_files(item, base, extra, options, active):
+    def collect_files(item, base, extra, active):
         for schema, entries in item.get("gsettings", {}).items():
             for key, value in entries.items():
                 if (schema, key) in plan.gsettings:
@@ -294,6 +295,9 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
                 if rel.parts[0] != "etc" or rel in plan.system or rel in plan.seed:
                     raise ValueError(f"Invalid seed target: {rel}")
                 plan.seed[rel] = src
+        # A sync replays saved choices without filtering by package availability.
+        # Emit the same disabled values at install time, even for hidden options.
+        options = options_for(item, variant, machine, check_packages=False)
         for target in ("settings", "layout"):
             if target not in item:
                 continue

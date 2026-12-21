@@ -16,6 +16,18 @@ import sync_report
 
 
 class SyncReportTests(unittest.TestCase):
+    def test_sync_replays_generated_files_when_packages_are_unavailable(self):
+        items = catalog()
+        roots = ["nvim", "waybar"]
+        def available(package, names):
+            return package not in {"pyright", "wireplumber"}
+        with patch("catalog.INSTALLABLE", available):
+            installed = resolve(items, roots, "generic")
+        self.assertNotIn("python", installed.modules["nvim"])
+        self.assertNotIn("pyright", installed.packages)
+        replay = resolve(items, roots, "generic", lambda key, *_: installed.modules[key])
+        self.assertEqual(installed.generated, replay.generated)
+
     def test_scoped_plan_excludes_other_system_work(self):
         plan = resolve(catalog(), ["bash", "docker", "autosync"], "server", file_scope={"bash"})
         self.assertIn("bash", plan.packages)
