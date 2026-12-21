@@ -14,8 +14,15 @@ def run():
         def check(home, env):
             cmd("./install.sh", "--diff", "--dry-run", "--configs-only", env=env)
         profile_home(name, check)
+    # Like a first install: the machine's own SSH signing key becomes the auto-sync trust anchor.
+    (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", HOME / ".ssh/signing")
+    cmd("git", "config", "--global", "gpg.format", "ssh")
+    cmd("git", "config", "--global", "user.signingkey", HOME / ".ssh/signing.pub")
     install(env=HOST)
     assert json.loads((HOME / STATE).read_text())["profile"] == "dutchman"
+    signing = (HOME / ".ssh/signing.pub").read_text().split()[1]
+    assert signing in (HOME / ".config/dotfiles/allowed_signers").read_text()
 
 
 def after_reboot():

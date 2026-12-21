@@ -295,7 +295,7 @@ sequenceDiagram
 | Pi | daily poll |
 
 **Decisions.**
-- Signature check uses `git verify-commit` with an `allowed_signers` file in the repo (the desktop doesn't have `gpg.ssh.allowedSignersFile` set yet, so that's a prerequisite).
+- Signature check uses `git verify-commit` against `~/.config/dotfiles/allowed_signers`, which the first install writes from the machine's own `user.signingkey` (SSH only). The repository carries no signer list, so no commit, fetched or local, can add a signer. No signing key: the timer stays off and the installer and `--health` say how to set one.
 - Dirty tree or diverged branch → skip and notify, never stash or reset.
 - Sync checks packages, `/etc`, services and groups without sudo. It returns manual actions as structured data even when the user settings were already current. A failed verification or malformed result keeps the retry marker.
 
@@ -370,7 +370,7 @@ The Pi is blocked on steps 2 and 3.
 | `--diff` hint for local files | quiet `Note:` line, exit code unchanged | |
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
-| Auto-sync signer list | `.allowed_signers` read from the already-trusted `HEAD` | a fetched commit can't add its own key |
+| Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, written once from the machine's own SSH `user.signingkey`, never read from the repository; no key, no timer | a commit can't add a signer, and a fork trusts its owner's key without editing a tracked file |
 | VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
 | arm64 CI | not done | Pi profile is tested on the Pi |
 | App modules (1Password, Brave, ChatGPT, their MIME defaults, Discord, Spotify) | removed after review | too personal for a system installer; apps go in a local `~/.config/dotfiles/extra-packages.txt` (`aur:` prefix for AUR) |

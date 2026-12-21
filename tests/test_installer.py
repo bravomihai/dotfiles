@@ -316,6 +316,20 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue((self.home/".config/hypr/hardware.lua").is_symlink())
         self.assertFalse((self.home/".config/openrgb").exists())
 
+    def test_autosync_trusts_only_this_machines_key(self):
+        signers = self.home / ".config/dotfiles/allowed_signers"
+        self.assertIn("Auto-sync stays off", self.cli("autosync", "--configs-only", "--dry-run"))
+        self.cli("autosync", "--configs-only")
+        self.assertFalse(signers.exists())
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.home / "key"], check=True)
+        (self.home / ".gitconfig").write_text(f"[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = {self.home}/key.pub\n")
+        self.assertIn("Auto-sync signer", self.cli("autosync", "--configs-only", "--dry-run"))
+        self.assertFalse(signers.exists())
+        self.cli("autosync", "--configs-only")
+        key = (self.home / "key.pub").read_text().split()
+        self.assertIn(f'* namespaces="git" {key[0]} {key[1]}', signers.read_text())
+        self.assertIn("Already up to date", self.cli("autosync", "--configs-only"))
+
     def test_saved_profile_keeps_its_files(self):
         hardware = self.home / ".config/hypr/hardware.lua"
         own = ROOT / "profiles/blackpearl/hyprland/home/.config/hypr/hardware.lua"

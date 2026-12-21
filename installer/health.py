@@ -13,6 +13,7 @@ import autosync
 import bootstrap
 import health_boot
 import preferences
+import signers
 from apply import guard, link_matches, missing_groups
 from catalog import ROOT
 
@@ -160,6 +161,10 @@ def automation(report, home):
     report.test("automation.entry", entry.is_file() and entry.resolve() == Path(autosync.__file__).resolve()
                 and os.access(home / "dotfiles/install.sh", os.X_OK), "Timer points to this checkout.",
                 "The timer cannot run this checkout.", "Check the ~/dotfiles path and install.sh permissions.")
+    trusted = signers.path()
+    if not trusted.is_file():
+        report.add("automation.signers", "warn", f"Auto-sync is off: no signer list at {trusted}.", signers.HINT)
+        return
     if not (ROOT / ".git").exists():
         report.add("automation.git", "skip", "No Git metadata in this copy.",
                    "Use a Git checkout to enable signed updates.")
@@ -171,7 +176,8 @@ def automation(report, home):
         report.add("automation.git", "warn", "Cannot read HEAD.", "Check git status in this checkout.")
         return
     report.test("automation.signature", autosync.verify(head), "HEAD matches a trusted signer.",
-                "Cannot verify HEAD against the committed signer list.", "Review git log --show-signature and .allowed_signers.")
+                "HEAD is not signed by a key in the local signer list.",
+                f"Review git log --show-signature and {trusted}.")
     dirty = git("status", "--porcelain")
     report.test("automation.worktree", dirty == "", "Clean checkout.", "Local changes or unreadable status.",
                 "Review git status before auto-sync.", "warn")

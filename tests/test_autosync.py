@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 import autosync
+import signers
 
 
 class DecideTests(unittest.TestCase):
@@ -47,8 +48,10 @@ class SyncTests(unittest.TestCase):
         self.git("init", "-q", "--bare", "-b", "main", self.tmp / "origin.git", cwd=self.tmp)
         self.author = self.tmp / "author"
         self.git("clone", "-q", self.tmp / "origin.git", self.author, cwd=self.tmp)
-        pub = (self.tmp / "good.pub").read_text().split()
-        (self.author / ".allowed_signers").write_text(f'* namespaces="git" {pub[0]} {pub[1]}\n')
+        # The machine trusts the key in its own config directory, written as the installer would.
+        self.git("config", "--global", "gpg.format", "ssh", cwd=self.tmp)
+        self.git("config", "--global", "user.signingkey", self.tmp / "good.pub", cwd=self.tmp)
+        self.signers = signers.ensure()
         script = self.author / "install.sh"
         report = {"schema_version": 1, "status": "ok", "pending": {}}
         script.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/.runs"\n'
@@ -133,12 +136,29 @@ class SyncTests(unittest.TestCase):
         self.assertIn("not signed", note[1])
         self.assertEqual((self.machine / "file").read_text(), "init")
 
-    def test_attacker_cannot_add_own_key(self):
+    def test_a_committed_signer_list_is_ignored(self):
         pub = (self.tmp / "evil.pub").read_text().split()
-        with (self.author / ".allowed_signers").open("a") as f:
-            f.write(f'* namespaces="git" {pub[0]} {pub[1]}\n')
+        for name in (".allowed_signers", "allowed_signers"):
+            (self.author / name).write_text(signers.line(f"{pub[0]} {pub[1]}"))
         self.commit("evil", "adds own key")
         self.assertEqual(self.run_sync()[0], 1)
+        self.assertEqual((self.machine / "file").read_text(), "init")
+
+    def test_no_local_signer_list_means_no_sync(self):
+        self.commit("good", "second")
+        self.signers.unlink()
+        status, note = self.run_sync()
+        self.assertEqual(status, 1)
+        self.assertIn("allowed_signers", note[1])
+        self.assertEqual((self.machine / "file").read_text(), "init")
+
+    def test_signer_list_is_written_once_from_the_signing_key(self):
+        pub = (self.tmp / "good.pub").read_text().split()
+        self.assertEqual(self.signers, self.tmp / "cfg/dotfiles/allowed_signers")
+        self.assertIn(signers.line(f"{pub[0]} {pub[1]}"), self.signers.read_text())
+        self.signers.write_text("# edited\n")
+        self.assertEqual(signers.ensure(), self.signers)
+        self.assertEqual(self.signers.read_text(), "# edited\n")
 
     def test_dirty_tree_is_skipped(self):
         self.commit("good", "second")
@@ -147,6 +167,28 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("uncommitted", note[1])
         self.assertEqual((self.machine / "file").read_text(), "local edit")
+
+
+class SigningKeyTests(unittest.TestCase):
+    def test_key_forms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pub = Path(tmp) / "id.pub"
+            pub.write_text("ssh-ed25519 AAAAkey comment\n")
+            for value in ("ssh-ed25519 AAAAkey", "key::ssh-ed25519 AAAAkey", str(pub), str(Path(tmp) / "id")):
+                self.assertEqual(signers.public_key(value), "ssh-ed25519 AAAAkey", value)
+            for value in ("", "0xDEADBEEF", str(Path(tmp) / "missing"), "ssh-ed25519"):
+                self.assertIsNone(signers.public_key(value), value)
+
+    def test_only_ssh_signing_counts(self):
+        def config(values):
+            return lambda key: values.get(key, "")
+        with patch.object(signers, "git_config", config({"user.signingkey": "ssh-ed25519 AAAAkey"})):
+            self.assertIsNone(signers.machine_key())
+        with patch.object(signers, "git_config", config({"gpg.format": "ssh", "user.signingkey": "ssh-ed25519 AAAAkey"})):
+            self.assertEqual(signers.machine_key(), "ssh-ed25519 AAAAkey")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(signers, "git_config", config({})):
+            self.assertIsNone(signers.ensure(Path(tmp) / "allowed_signers"))
+            self.assertFalse((Path(tmp) / "allowed_signers").exists())
 
 
 if __name__ == "__main__":

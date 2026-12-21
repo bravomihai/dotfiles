@@ -23,6 +23,7 @@ import openrgb
 import preferences
 import progress
 import restore
+import signers
 import sync_report
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
@@ -240,6 +241,8 @@ def health_command(args, items, profiles, parser):
         if not roots:
             raise ValueError("No compatible modules")
         plan = resolve(items, roots, variant, choose, profile=profile or previous.get("profile"))
+        if "autosync" in plan.modules and not signers.path().is_file():
+            plan.user_services.discard("dotfiles-sync.timer")  # Off by design; automation.signers says why.
         if host:
             plan.generated.update(host.render_vars())
         initramfs.add_files(plan, items, initramfs.detect(), ROOT)
@@ -554,6 +557,15 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         marker = "[x]" if key in roots else "[+]"
         reason = reasons(plan, key)
         report(f"  {marker} {key}", ", ".join(selected), "← " + reason if reason else "")
+    # Auto-sync trusts only this machine's own key. Without one it stays off.
+    new_signer = None
+    if "autosync" in plan.modules and not args.remove and not signers.path().is_file():
+        new_signer = signers.machine_key()
+        if new_signer:
+            report(f"Auto-sync signer: {signers.path()} from your Git signing key", keep=True)
+        else:
+            plan.user_services.discard("dotfiles-sync.timer")
+            report(signers.HINT, keep=True)
     if args.remove:
         remaining = [k for k in previous.get("roots", []) if k not in roots]
         if remaining:
@@ -639,7 +651,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             report("Rebuild initramfs:", " ".join(image_tool.rebuild), keep=True)
         report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.", keep=True)
     packages_pending = request.pending
-    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units)
+    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signer)
     if args.diff:
         # Hint only: hand-written local files are optional and never change the exit code.
         for rel, module in sorted(plan.local_files.items()):
@@ -683,6 +695,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
+    if new_signer:
+        signers.ensure()
     reporter = progress.configure(state_dir(home), summary)
     with tempfile.TemporaryDirectory(prefix="dotfiles-helper-") as tmp:
         # Every question comes before the first step, so a run never stops halfway.

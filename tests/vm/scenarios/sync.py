@@ -18,9 +18,13 @@ def updates(tmp):
     remote = tmp / "remote.git"
     for name in ("trusted", "unknown"):
         cmd("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp / name)
-    pub = (tmp / "trusted.pub").read_text().split()
-    Path(".allowed_signers").write_text(f'* namespaces="git" {pub[0]} {pub[1]}\n')
-    assert not Path(".git").exists()
+    # Trust comes from this machine's own signing key, the way a user's first install sets it up.
+    cmd("git", "config", "--global", "gpg.format", "ssh")
+    cmd("git", "config", "--global", "user.signingkey", tmp / "trusted.pub")
+    install("autosync", "--configs-only")
+    signers = HOME / ".config/dotfiles/allowed_signers"
+    assert (tmp / "trusted.pub").read_text().split()[1] in signers.read_text()
+    assert not Path(".git").exists() and not Path(".allowed_signers").exists()
     cmd("git", "init", "-b", "main")
     cmd("git", "init", "--bare", "-b", "main", remote)
 

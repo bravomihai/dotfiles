@@ -1,7 +1,8 @@
 """Pull-based auto-sync. Every machine pulls; nothing ever pushes into one.
 
 fetch → if behind, clean, not diverged and the new tip is signed by a key in
-the checkout's own .allowed_signers → fast-forward → install.sh --sync.
+this machine's ~/.config/dotfiles/allowed_signers (never the repository's) →
+fast-forward → install.sh --sync.
 Never runs sudo: anything that needs it is reported as pending instead.
 """
 import os
@@ -9,14 +10,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import ROOT
+import signers
 import sync_report
 
-SIGNERS = ".allowed_signers"
 REPO = ROOT
 
 
@@ -62,19 +62,19 @@ def decide(behind, ahead, dirty, signed):
 
 
 def verify(rev):
-    # The signer list comes from the commit we already trust (HEAD), not from what we fetched.
-    trusted = git("show", f"HEAD:{SIGNERS}", check=False)
-    if trusted.returncode:
+    # Only this machine's own list: nothing fetched can add a signer.
+    trusted = signers.path()
+    if not trusted.is_file():
         return False
-    with tempfile.NamedTemporaryFile("w", prefix="dotfiles-signers-") as f:
-        f.write(trusted.stdout)
-        f.flush()
-        proc = git("-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={f.name}",
-                   "verify-commit", rev, check=False)
+    proc = git("-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={trusted}",
+               "verify-commit", rev, check=False)
     return proc.returncode == 0
 
 
 def sync():
+    if not signers.path().is_file():
+        notify("dotfiles sync skipped", f"no {signers.path()}: run ./install.sh with an SSH signing key set")
+        return 1
     git("fetch", "--quiet")
     upstream = git("rev-parse", "@{upstream}").stdout.strip()
     marker = REPO / git("rev-parse", "--git-path", "dotfiles-sync-pending").stdout.strip()
