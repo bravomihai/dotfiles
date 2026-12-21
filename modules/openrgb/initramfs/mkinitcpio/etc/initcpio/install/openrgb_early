@@ -2,10 +2,14 @@
 # Managed by ~/dotfiles (openrgb). mkinitcpio install hook.
 
 build() {
-    local vendor driver plugin dir qt
+    local vendor driver plugin dir qt profile profiles=()
+    # OpenRGB 1.0+ saves profiles/early-rgb.json, older builds a binary early-rgb.orp.
+    for profile in /etc/openrgb/profiles/early-rgb.json /etc/openrgb/early-rgb.orp; do
+        [[ -f $profile ]] && profiles+=("$profile")
+    done
     # No early-rgb profile (yet): leave the image without early RGB instead of failing the build.
-    if [[ ! -f /etc/openrgb/profiles/early-rgb.json ]]; then
-        warning "openrgb_early: /etc/openrgb/profiles/early-rgb.json missing, skipping"
+    if (( ${#profiles[@]} == 0 )); then
+        warning "openrgb_early: no early-rgb profile in /etc/openrgb, skipping"
         return 0
     fi
     vendor=$(awk -F': ' '/^vendor_id/ {print $2; exit}' /proc/cpuinfo)
@@ -41,7 +45,9 @@ build() {
     add_file /etc/systemd/system/openrgb-early.service
     add_file /etc/openrgb/Configuration.json
     add_file /etc/openrgb/OpenRGB.json
-    add_file /etc/openrgb/profiles/early-rgb.json
+    for profile in "${profiles[@]}"; do
+        add_file "$profile"
+    done
 }
 
 help() {

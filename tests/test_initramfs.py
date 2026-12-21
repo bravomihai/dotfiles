@@ -95,6 +95,8 @@ class EarlyRgbProfileTests(unittest.TestCase):
         for path, text in texts.items():
             if "profiles/" in text:
                 self.assertIn("profiles/early-rgb.json", text, path)
+                # Fedora's OpenRGB 1.0 release candidate only reads the binary format.
+                self.assertIn("/etc/openrgb/early-rgb.orp", text, path)
 
     def test_profile_is_seeded_not_managed(self):
         import json

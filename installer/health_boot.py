@@ -54,7 +54,7 @@ def image(report, tool, driver, query):
     if not listing:
         report.add("boot.image", "skip", f"Cannot inspect {path}.", fix)
         return
-    required = ["usr/bin/openrgb", "etc/openrgb/profiles/early-rgb.json", "libqoffscreen.so",
+    required = ["usr/bin/openrgb", "libqoffscreen.so",
                 "etc/openrgb/Configuration.json", "etc/openrgb/OpenRGB.json"]
     if tool.name == "initramfs-tools":
         required += ["scripts/init-top/openrgb", "etc/openrgb-driver"]
@@ -63,6 +63,9 @@ def image(report, tool, driver, query):
     if tool.name == "mkinitcpio":
         required.append("modules-load.d/openrgb-early.conf")
     missing = [name for name in required if name not in listing]
+    # OpenRGB 1.0+ saves profiles/early-rgb.json, the release candidates and 0.9 early-rgb.orp.
+    if not any(p in listing for p in ("etc/openrgb/profiles/early-rgb.json", "etc/openrgb/early-rgb.orp")):
+        missing.append("the early-rgb profile")
     for name in (driver, "i2c_dev"):
         if name and name + ".ko" not in listing.replace("-", "_"):
             missing.append(name)
