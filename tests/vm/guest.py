@@ -166,7 +166,8 @@ class Guest:
     def collect(self):
         for name, command in (("journal.log", "sudo -n journalctl -b --no-pager -n 350"),
                               ("installer.log", "cat ~/.local/state/dotfiles/logs/latest.log"),
-                              ("health.json", "cd dotfiles && ./install.sh --health --json")):
+                              ("health.json", "if test -f ~/desktop-health.json; then cat ~/desktop-health.json; "
+                               "else cd dotfiles && ./install.sh --health --json; fi")):
             with (self.out / name).open("wb") as stream:
                 self.remote(command, check=False, timeout=75, output=stream)
 

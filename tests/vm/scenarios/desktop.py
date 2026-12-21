@@ -65,8 +65,9 @@ fi
     wait_for(terminal, "a mapped Kitty window")
     cmd("grim", HOME / "desktop.png")
     assert (HOME / "desktop.png").stat().st_size > 1000
-    checks = json.loads(cmd("./install.sh", "--health", "--json", expected=(0, 1)))["checks"]
-    for check in checks:
+    health = cmd("./install.sh", "--health", "--json", expected=(0, 1))
+    (HOME / "desktop-health.json").write_text(health)
+    for check in json.loads(health)["checks"]:
         if check["id"].startswith("desktop."):
             assert check["status"] == "ok", check
     note("Hyprland, Waybar, audio, portals, themes, notifications and Kitty verified")
@@ -88,6 +89,10 @@ def run():
     if DISTRO == "arch":
         cmd("sudo", "-n", "pacman", "-S", "--needed", "--noconfirm", "mesa", "libnotify", "grim",
             "ttf-dejavu", "polkit", timeout=600)
+
+
+def after_reboot():
+    # Start a new login after installing the audio stack and its user sockets.
     try:
         session()
     finally:

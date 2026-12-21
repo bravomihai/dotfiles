@@ -80,7 +80,7 @@ def probe(vm, scenario, phase):
 
 def exercise(vm, scenario):
     code = probe(vm, scenario, "run")
-    if not code and scenario == "install":
+    if not code and scenario in ("install", "desktop"):
         vm.reboot()
         code = probe(vm, scenario, "after_reboot")
     if not code and scenario == "boot":
