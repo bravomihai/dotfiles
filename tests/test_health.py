@@ -129,6 +129,14 @@ class Probes(unittest.TestCase):
         self.assertIn("pyright-langserver", r.checks[1]["message"])
         self.assertNotIn("clangd", r.checks[1]["message"])
 
+    def test_alias_uses_target_enablement(self):
+        for state, status in (("enabled", "ok"), ("disabled", "fail")):
+            r = health.Report()
+            with patch("health.query", side_effect=["", state, "active"]) as probe:
+                health.services(r, Plan("server", services={"alias.timer"}), True)
+            self.assertIn("--property=UnitFileState", probe.call_args_list[1].args)
+            self.assertEqual(r.checks[0]["status"], status)
+
     def test_timer_must_be_enabled_and_active(self):
         r = health.Report()
         with patch("health.query", side_effect=["", None, "active"]):

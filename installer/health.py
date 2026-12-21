@@ -140,7 +140,8 @@ def services(report, plan, scoped):
             report.test(key, not names, "No failed units.", "Failed units " + ", ".join(names),
                         "Inspect the affected units with systemctl status and journalctl.", "warn")
         for unit in sorted(units):
-            enabled = query(*cmd, "is-enabled", unit)
+            # is-enabled can report "alias" even when its target is disabled.
+            enabled = query(*cmd, "show", "--property=UnitFileState", "--value", unit)
             active = query(*cmd, "is-active", unit)
             report.test(key + "." + unit, enabled in ("enabled", "enabled-runtime") and active == "active",
                         "Enabled and active.", "Missing, disabled or inactive.",
