@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a real initramfs with the early-RGB hook inside a throwaway container and
+# Build a real initramfs with the early-RGB hook inside a throwaway container or lab guest and
 # check what landed in the image. Needs root in the container, never on the host.
 # Local use: docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh
 set -eu
