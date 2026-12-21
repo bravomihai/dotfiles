@@ -1,0 +1,133 @@
+# Install
+
+How to run the installer and look after a machine afterwards. Profiles, variants and settings are explained in [configuration.md](configuration.md).
+
+## Before the first run
+
+Start from an installed system with networking, a regular user and sudo. Install Git and Python 3.11+ with your package manager and clone into `~/dotfiles`: the auto-sync units expect that path. If you want auto-sync, set up commit signing first ([forking.md](forking.md#2-set-up-commit-signing)).
+
+`./install.sh` installs nothing itself. Without Python 3.11+ it prints the install command for your distro and stops. Run it as your regular user from a checkout you trust, and read system files and package recipes before you approve them.
+
+## Run it
+
+| Command | Does |
+| --- | --- |
+| `./install.sh` | Pick a profile, adjust modules in the menu, review the plan, apply |
+| `./install.sh --dry-run` | The same, ending at the plan |
+| `./install.sh --list` | List modules |
+| `./install.sh --profile generic` | Start from a named profile (it also sets the variant) |
+| `./install.sh --profile generic docker` | A profile with Docker selected on top |
+| `./install.sh nvim` | One module with its default options, no profile |
+| `./install.sh nvim -i` | Choose that module's options first |
+| `./install.sh kitty bash git` | Several modules |
+| `./install.sh hyprland --variant laptop -i` | A module with another variant's hardware settings |
+| `./install.sh --profile generic --configs-only` | User files only: no packages, no system changes (Stow must be installed) |
+
+A profile dry run uses the profile's defaults unless you add `-i`. Named modules use their default options and the last variant you used (`generic` on first use). Modules a machine can't run (wrong variant, CPU or package manager, or a required package this distro doesn't have) drop out of a profile with a "Not available here" note; a module you name explicitly fails instead.
+
+## Packages
+
+The package manager comes from `/etc/os-release`: pacman (Arch and derivatives), apt (Debian, Ubuntu), dnf (Fedora, RHEL); anything else gets user files only. Modules use upstream package names and map the exceptions per distro. A package your distro doesn't have is listed as not packaged here and never aborts the run. Stow is added automatically when a module links files.
+
+On pacman, installs use `pacman -Syu --needed`, so a run can upgrade the system. For AUR packages the installer adds Git and base-devel, and if yay is missing it clones yay-bin into a temporary directory, shows you the recipe and asks before running `makepkg -si`. The `yay` module builds yay-bin even when nothing needs the AUR, and is skipped when any yay is already on `PATH`.
+
+Nothing is ever uninstalled. Personal apps (browsers, password managers, chat clients) are yours to install; the installer only installs what modules need.
+
+## The menu
+
+You pick a profile, then edit modules and their options in one tree. Sections (Shell, Desktop, Appearance, Development, System) and modules start closed. Open a module to see its options and its packages, each marked `new`, `installed` or `not packaged here` under the name this distro uses; `git (3)` means three offered modules need it. A menu for named modules (`./install.sh nvim -i`) skips the sections.
+
+| Key | Action |
+| --- | --- |
+| ↑/↓ or j/k | Move |
+| → or l / ← or h | Open a branch or go to its first child / close it or go to its parent |
+| t | Toggle the current branch open or closed |
+| Space | Tick a module, option or whole section |
+| a / n | All / none, among modules or among sibling options |
+| Home, End, Page Up, Page Down | Move faster |
+| Esc / q | Back to profile selection / quit |
+
+`[x]` is your choice, `[+]` (red) a dependency something else pulled in, `[ ]` unticked; an arrow names what requested it. Dependencies are read-only: untick what requested them to release them. Choices are kept per profile while the menu is open. Set `NO_COLOR=1` for no colors. Piped input and dumb terminals get numbered prompts instead.
+
+After Enter you get one plan. Press y to apply or Esc to edit again.
+
+## What a run looks like
+
+Every question comes first: the sudo password (once, before the menu), then the plan, then the yay-bin recipe if needed. After that each step is one line with a spinner or bar:
+
+```text
+Packages (apt): 26 new, 2 not packaged here
+ ✓ Packages          26/26
+ ✓ User files            9/9
+ ⠹ System services   docker, fail2ban
+```
+
+The package count covers the plan's packages, not their dependencies, so it may pause and then jump. When the plan lists `Groups`, log out and back in afterwards.
+
+On a bare text console the installer lowers the kernel log level to emergencies for the run (`dmesg -n 1`) and restores it afterwards, even after Ctrl+C; the messages still reach `journalctl -k`.
+
+## Logs
+
+Each applying run writes `$XDG_STATE_HOME/dotfiles/logs/install-<time>.log` (default `~/.local/state`); `latest.log` points at the newest, and the last 20 are kept. A log holds the command, the full plan, and every command each step ran with its output and exit code. A failed step shows its last 20 lines and the log path.
+
+```bash
+less ~/.local/state/dotfiles/logs/latest.log
+```
+
+## Sync after pulling
+
+```bash
+./install.sh --sync --dry-run
+./install.sh --sync
+./install.sh --sync waybar
+```
+
+Sync works from the saved selection (`$XDG_STATE_HOME/dotfiles/selection.json`). It regenerates option and setting files and repairs missing or changed links in your home, asking before it replaces a file you edited (with a backup). It never installs packages, touches `/etc`, enables services or reloads apps. Afterwards it verifies your files and reports missing packages, differing system files, inactive units and missing groups; run `./install.sh` to apply those. A named sync touches only those modules.
+
+`./install.sh --sync --json` prints one JSON report on stdout (progress on stderr) and refuses conflicting edits instead of asking. Its `status` is `preview` (with `--dry-run`), `ok`, or `pending` with the outstanding work grouped by package, file, service and group; all three exit 0. A conflict or failed verification exits nonzero. [Auto-sync](autosync.md) uses this mode.
+
+## Health
+
+`./install.sh --health` diagnoses the running setup without changing anything: packages, links, generated files, system files, failed units, timers and groups, plus module checks (Hyprland config errors and monitors, Waybar, audio and portals from a Hyprland terminal; Neovim's `vim.pack`; early RGB's initramfs and boot journal; auto-sync's signatures and retries).
+
+| Command | Checks |
+| --- | --- |
+| `./install.sh --health` | The last applied selection, or the machine's profile on a new machine |
+| `./install.sh --health --profile generic` | A profile's defaults |
+| `./install.sh --health nvim` | One module |
+| `./install.sh --health waybar --variant laptop` | One module for a variant |
+| `./install.sh --health --json` | Any of the above as JSON |
+
+Each check has `id`, `status` (`ok`, `warn`, `skip`, `fail`), `message` and an optional `fix`. `skip` means the check couldn't run here, not that it failed. Exit 0 without failures, 1 with any, 2 for bad arguments.
+
+## Drift, undo and new config
+
+| Command | Does |
+| --- | --- |
+| `./install.sh --diff --dry-run` | Exit 1 if anything drifted |
+| `./install.sh --diff` | Diff per drifted link, generated file and `/etc` file; in a terminal choose keep repo, keep local (copied into the module) or skip |
+| `./install.sh --restore --list` | Earlier runs, newest last |
+| `./install.sh --restore [RUN]` | Undo a run's home changes (default: the latest); add `--dry-run` to preview |
+| `./install.sh --remove kitty` | Detach a module's links after asking; keeps packages, system files and your edits |
+| `./install.sh --unmanaged` | Config in `~` and `~/.config` no module owns and `ignore.toml` doesn't exclude |
+| `./install.sh --adopt .config/foot` | Copy it into a new `modules/foot` and link it back; never commits, refuses secret-looking files |
+
+Every run that changes home files keeps a backup in `$XDG_STATE_HOME/dotfiles/backups/install-<time>-*/` with a `manifest.json`. Restore removes what that run created and puts back what it replaced; files edited since are kept and reported, and the saved selection stays. Replaced `/etc` files are copied to `/var/backups-dotfiles.*`. Package installs and system changes are not transactional.
+
+## Hardware notes
+
+**Laptops.** Check the hardware before the first run (`lspci -nnk | grep -EA3 'VGA|3D|Display'`, `ls /sys/class/backlight`), and after starting the desktop check `hyprctl monitors`, `brightnessctl --list` and `./install.sh --health`. The installer doesn't configure GPU drivers, networking or a login manager.
+
+**Servers.** Docker adds you to the `docker` group (log out and back in). The firewall uses its own nftables table and always keeps port 22 open. `tailscale up` stays manual.
+
+**Early RGB.** The `openrgb` module (desktop, x86_64) installs a unit and hooks for whichever initramfs tool is present (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor and find the right Qt plugin. When those files change, the plan shows the initramfs rebuild and runs it after you confirm. Activation stays yours:
+
+- mkinitcpio: point a preset's `default_config` at `/etc/mkinitcpio-openrgb.conf`; keep the fallback image without the hook.
+- mkinitcpio or dracut: add `rd.systemd.wants=openrgb-early.service` to the kernel command line.
+- initramfs-tools: add `openrgb.early` to the kernel command line.
+
+The early service loads the profile `early-rgb`. A fresh install creates an empty one (no LEDs set) and never touches it again. To set your boot colors run `sudo openrgb --config /etc/openrgb`, save the profile as `early-rgb`, then rebuild the initramfs. OpenRGB 1.0+ saves `profiles/early-rgb.json`; 0.9 and the 1.0 release candidates save `early-rgb.orp` and ignore the empty JSON, so there early RGB does nothing until you save once. Keep `/etc/openrgb/` in a private backup.
+
+## Sway
+
+TODO: details pending.
