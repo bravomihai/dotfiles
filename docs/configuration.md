@@ -82,11 +82,11 @@ profile = "my-machine"
 [autosync]
 enabled = true     # false pauses auto-sync here
 remote = "origin"  # remote to pull from
-branch = "main"    # branch this machine follows
+branch = "stable"  # branch this machine follows
 notify = ""        # optional ntfy topic URL
 ```
 
-`remote` and `branch` default to the checkout's upstream on the first run. The file is outside the repo so that a pushed commit can't switch a machine's profile or point it at another remote. Its neighbour `allowed_signers` is explained in [autosync.md](autosync.md).
+`remote` and `branch` default to the checkout's upstream on the first run, and to `origin` and `stable` for a checkout that tracks nothing ([autosync.md](autosync.md#stable-and-main)). The file is outside the repo so that a pushed commit can't switch a machine's profile or point it at another remote. Its neighbour `allowed_signers` is explained in [autosync.md](autosync.md).
 
 ## Writing a module
 

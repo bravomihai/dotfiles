@@ -21,6 +21,15 @@ flowchart LR
 
 On a headless machine, run `sudo loginctl enable-linger $USER` once so the timer runs without a login. Set `enabled = false` in `config.toml` to pause it.
 
+## Stable and main
+
+You commit and push to `main`. When CI passes on a push to `main` (every container job, x86_64 and arm64), its last job fast-forwards `stable` to that commit. Machines that only use the dotfiles follow `stable`, so a commit that breaks CI never reaches them.
+
+- The job only fast-forwards. It pushes the same commit, so your signatures stay and auto-sync's trust check still applies. If `stable` ever holds a commit `main` doesn't, the job fails and leaves it alone.
+- A machine follows whatever its checkout tracks. Clone with `git clone -b stable …` for a machine that should only get tested commits. Keep the machine you develop on on `main`, where auto-sync skips with a note whenever you have unpushed commits.
+- To move a machine over later, run `git switch stable` in its checkout and set `branch = "stable"` in its `config.toml`.
+- The VM lab workflow is manual and doesn't move `stable`. Run the lab before you push.
+
 ## Trust
 
 A machine trusts the keys in its own `~/.config/dotfiles/allowed_signers`, never a file in the repo, so no commit can vouch for itself. Updates are checked with `git verify-commit` against that file.

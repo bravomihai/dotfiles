@@ -12,6 +12,8 @@ cd ~/dotfiles
 git remote add upstream https://github.com/bravomihai/dotfiles.git
 ```
 
+`stable` is moved by your fork's own CI. GitHub keeps Actions off on a new fork until you enable them on its Actions tab, and until the first green run there is no `stable` to clone or fetch (auto-sync notifies that the fetch failed). Branch protection rules don't carry over to forks either: if you want only CI to move `stable`, protect it in your fork's settings and allow GitHub Actions to push to it.
+
 ## 2. Set up commit signing
 
 Auto-sync only applies commits signed by a key the machine trusts, and the first install builds that trust from your Git signing key ([autosync.md](autosync.md)). Set it up before installing, in your own `~/.gitconfig`, which the Git module never touches:
@@ -40,7 +42,7 @@ Edit `variant`, `modules` and any `[settings.<module>]` values ([configuration.m
 ./install.sh --profile <hostname>
 ```
 
-This records the profile in `~/.config/dotfiles/config.toml`, so later runs and auto-sync use it without asking. On another machine, clone your fork and run the same with that machine's profile. To preselect profiles by hostname instead, add `hosts/<hostname>.toml` ([configuration.md](configuration.md#which-profile-a-machine-gets)).
+This records the profile in `~/.config/dotfiles/config.toml`, so later runs and auto-sync use it without asking. On another machine, clone your fork with `-b stable` and run the same with that machine's profile ([autosync.md](autosync.md#stable-and-main)). To preselect profiles by hostname instead, add `hosts/<hostname>.toml` ([configuration.md](configuration.md#which-profile-a-machine-gets)).
 
 ## 5. Commit
 

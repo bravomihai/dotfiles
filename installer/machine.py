@@ -8,7 +8,7 @@ so a commit can never move a machine to another profile or point auto-sync elsew
     [autosync]
     enabled = true
     remote = "origin"
-    branch = "main"
+    branch = "stable"   # the branch CI fast-forwards to main once a commit passed
     notify = ""   # optional ntfy topic URL for phone notifications
 """
 import json
@@ -21,7 +21,7 @@ import tomllib
 
 from catalog import NAME, ROOT
 
-AUTOSYNC = {"enabled": True, "remote": "origin", "branch": "main", "notify": ""}
+AUTOSYNC = {"enabled": True, "remote": "origin", "branch": "stable", "notify": ""}
 REF = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
 
 
@@ -32,13 +32,14 @@ def path(env=None):
 
 
 def checkout_defaults(repo=ROOT):
-    """Auto-sync follows what the checkout tracks now: its upstream remote and branch."""
+    """Auto-sync follows what the checkout tracks now: its upstream remote and branch.
+    A checkout that tracks nothing gets stable, the branch only tested commits reach."""
     def git(*args):
         proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
         return proc.stdout.strip() if proc.returncode == 0 else ""
     upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     remote, _, branch = upstream.partition("/")
-    return {"remote": remote or "origin", "branch": branch or git("branch", "--show-current") or "main"}
+    return {"remote": remote or "origin", "branch": branch or AUTOSYNC["branch"]}
 
 
 def load(env=None, repo=None):

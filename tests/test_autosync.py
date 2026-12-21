@@ -218,3 +218,15 @@ class SigningKeyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BranchDefaultTests(unittest.TestCase):
+    def test_follows_the_checkout_upstream_else_stable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            run = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+            run("init", "-q", "-b", "main", str(repo), cwd=tmp)
+            self.assertEqual(machine.checkout_defaults(repo), {"remote": "origin", "branch": "stable"})
+            run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+            run("clone", "-q", str(repo), str(Path(tmp) / "clone"), cwd=tmp)
+            self.assertEqual(machine.checkout_defaults(Path(tmp) / "clone"), {"remote": "origin", "branch": "main"})
