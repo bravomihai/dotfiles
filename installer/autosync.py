@@ -14,6 +14,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import ROOT
+import sync_report
 
 SIGNERS = ".allowed_signers"
 REPO = ROOT
@@ -97,25 +98,20 @@ def sync():
         # Record the verified commit before moving HEAD. Only retry that exact revision.
         marker.write_text(upstream + "\n")
         git("merge", "--ff-only", "--quiet", upstream)
-    install = [str(REPO / "install.sh")]
-    applied = subprocess.run(install + ["--sync"], input="", capture_output=True, text=True,
-                             env={**os.environ, "DOTFILES_AUTO_SYNC": "1"})
+    applied = subprocess.run([str(REPO / "install.sh"), "--sync", "--json"], input="",
+                             capture_output=True, text=True, env={**os.environ, "DOTFILES_AUTO_SYNC": "1"})
     if applied.returncode:
-        notify("dotfiles sync failed", (applied.stdout + applied.stderr).strip()[-500:])
+        notify("dotfiles sync failed", applied.stderr.strip()[-500:] or "Installer failed")
         return 1
-    check = subprocess.run(install + ["--check"], input="", capture_output=True, text=True,
-                           env={**os.environ, "DOTFILES_NO_SUDO": "1"})
-    if check.returncode not in (0, 1) or (check.returncode and check.stderr.strip()):
-        notify("dotfiles check failed", (check.stdout + check.stderr).strip()[-500:])
+    try:
+        pending = sync_report.read_pending(applied.stdout)
+    except ValueError:
+        notify("dotfiles sync failed", "Invalid or incomplete sync report. Will retry.")
         return 1
-    pending = [line.strip() for line in check.stdout.splitlines()
-               if line.startswith(("Missing packages", "Missing AUR:", "System files:", "System services:",
-                                   "User services:", "Groups:", "User setting:", "  create ", "  backup + replace "))
-               and (":" not in line or line.split(":", 1)[1].strip())]
-    if check.returncode and not pending:
-        pending.append("run ./install.sh --check for details")
     marker.unlink()
-    body = reason + ("; needs a manual run for: " + " | ".join(pending) if check.returncode and pending else "")
+    body = reason
+    if pending:
+        body += ". Manual installation needed for " + " | ".join(sync_report.describe(pending))
     notify("dotfiles synced", body)
     return 0
 

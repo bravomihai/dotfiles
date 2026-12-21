@@ -23,6 +23,7 @@ import openrgb
 import preferences
 import progress
 import restore
+import sync_report
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve
 from apply import run
 from apply import (changes, deploy_home, kernel_replaced, deploy_system, start_services, detach, enable_user, guard,
@@ -79,23 +80,33 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--restore", nargs="?", const="latest", metavar="RUN",
                       help="undo the home changes of an earlier run (default: the latest)")
-    mode.add_argument("--sync", action="store_true", help="refresh user files and preferences for saved modules")
+    mode.add_argument("--sync", action="store_true", help="refresh and verify user settings, then report pending system changes")
     mode.add_argument("--check", action="store_true", help="report drift (exit 1 for differences)")
     mode.add_argument("--unmanaged", action="store_true", help="list config in ~ and ~/.config that no module owns")
     mode.add_argument("--adopt", metavar="PATH", help="copy ~/PATH into a new module and link it back (never commits)")
     mode.add_argument("--diff", action="store_true", help="show what drifted; in a terminal, choose repo or local per item")
     mode.add_argument("--remove", action="store_true", help="detach selected home links only")
     mode.add_argument("--health", action="store_true", help="diagnose the installation without changing it")
-    parser.add_argument("--json", action="store_true", help="machine-readable --health report")
+    parser.add_argument("--json", action="store_true", help="machine-readable --health or --sync report")
     args = parser.parse_intermixed_args()
     if args.health:
         return health_command(args, items, profiles, parser)
-    if args.json:
-        parser.error("--json requires --health")
+    if args.json and not args.sync:
+        parser.error("--json requires --health or --sync")
     if args.sync:
         if args.interactive or args.variant or args.profile:
             parser.error("--sync uses the saved selection and variant. Omit -i, --variant and --profile.")
         args.configs_only = True
+    if args.sync and args.json:
+        # Keep plan output and progress out of the machine-readable stream.
+        with contextlib.redirect_stdout(sys.stderr):
+            result = dispatch(args, items, profiles, parser)
+        print(json.dumps(result))
+        return
+    return dispatch(args, items, profiles, parser)
+
+
+def dispatch(args, items, profiles, parser):
     if args.restore:
         return restore_command(args, parser)
     if args.unmanaged or args.adopt:
@@ -337,6 +348,25 @@ def extra_packages(home, env=None):
     return path, plain, extra
 
 
+def add_extras(plan, home):
+    path, plain, extra = extra_packages(home)
+    plan.packages.update(plain)
+    for source, names in extra.items():
+        plan.extra.setdefault(source, set()).update(names)
+    return path, plain | {f"{source[1]}:{n}" for source, names in extra.items() for n in names}
+
+
+def sync_packages(items, plan, home, backend, scope):
+    if not backend:
+        return bootstrap.Packages(set(), set(), False)
+    if not scope:
+        add_extras(plan, home)
+    installed = backend.installed(timeout=15)
+    request = bootstrap.packages(plan, installed, backend, backend.index(cache_only=True))
+    orphaned_services(items, plan, backend, request.skipped)
+    return request
+
+
 def orphaned_services(items, plan, backend, skipped):
     """Drop the units of modules whose packages this distro can't provide; they would never exist."""
     missing = {line.split(" ", 1)[0] for line in skipped}
@@ -470,7 +500,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if host and not scope:
         plan.generated.update(host.render_vars())
     image_tool = initramfs.detect()
-    feeds_image = initramfs.add_files(plan, items, image_tool, ROOT)
+    feeds_image = initramfs.add_files(plan, items, image_tool, ROOT, scope=scope)
     if not args.remove:
         roots = plan.independent(roots)
 
@@ -548,12 +578,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     request = bootstrap.Packages(set(), set(), False)
     system, services, groups, user_units = {}, set(), set(), set()
     if not args.configs_only:
-        extras_file, extras, extras_sources = extra_packages(home)
-        if extras or extras_sources:
-            plan.packages |= extras
-            for source, names in extras_sources.items():
-                plan.extra.setdefault(source, set()).update(names)
-            listed = extras | {f"{s[1]}:{n}" for s, names in extras_sources.items() for n in names}
+        extras_file, listed = add_extras(plan, home)
+        if listed:
             report(f"Extra packages from {extras_file}:", *sorted(listed))
         installed, index = inventory() if inventory else (backend.installed(), backend.index())
         request = bootstrap.packages(plan, installed, backend, index)
@@ -573,7 +599,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         groups = missing_groups(plan.groups)
     elif plan.links and not shutil.which("stow"):
         raise ValueError("GNU Stow is required for --configs-only")
-    if args.configs_only:
+    if args.configs_only and not args.sync:
         report("User settings only. Skipping package and system checks.", keep=True)
     for line in bootstrap.describe(request, backend):
         # Build steps (the AUR helper) stay visible; package lists show per module instead.
@@ -622,7 +648,18 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print(*brief, sep="\n")
     else:
         print(*summary, sep="\n")
+
+    def finish_sync():
+        result = sync_report.result(plan, home, todo, desktop, conflicts, args.dry_run,
+                                    lambda: sync_packages(items, plan, home, backend, scope))
+        if args.json:
+            return result
+        sync_report.display(result)
+
     if not pending:
+        if args.sync:
+            print("User settings: Already up to date.")
+            return finish_sync()
         if interactive and not args.dry_run and not args.check and not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
         save_selection()
@@ -637,10 +674,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if args.check:
         return 1
     if args.dry_run:
-        return
+        return finish_sync() if args.sync else None
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
-    if args.sync and conflicts and os.environ.get("DOTFILES_AUTO_SYNC") == "1":
+    if args.sync and conflicts and (args.json or os.environ.get("DOTFILES_AUTO_SYNC") == "1"):
         raise ValueError("Local changes require interactive --sync: " + ", ".join(map(str, conflicts)))
     if interactive or conflicts or system or services or packages_pending or groups or user_units:
         if not menu.confirm(bool(nav.index)):
@@ -668,6 +705,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
               "then run ./install.sh --check")
     save_selection()
     print(f"Full log: {reporter.log_path}")
+    if args.sync:
+        return finish_sync()
     print(f"Done ({progress.elapsed(time.monotonic() - started)})")
 
 
@@ -725,5 +764,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except (KeyboardInterrupt, EOFError):
         sys.exit("Cancelled.")
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Error: {error}")

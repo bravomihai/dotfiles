@@ -164,7 +164,7 @@ def system_changes(plan):
     return result
 
 
-def root_exists(dest):
+def root_exists(dest, *, allow_sudo=True):
     """Whether a path exists, asking sudo when its folder is root-only. A failed probe counts as present."""
     try:
         os.lstat(dest)
@@ -172,14 +172,14 @@ def root_exists(dest):
     except FileNotFoundError:
         return False
     except PermissionError:
-        if os.environ.get("DOTFILES_NO_SUDO") == "1":
+        if not allow_sudo or os.environ.get("DOTFILES_NO_SUDO") == "1":
             return True
     probe = subprocess.run(["sudo", "-n", "sh", "-c", 'if [ -e "$1" ] || [ -L "$1" ]; then echo yes; else echo no; fi', "sh", str(dest)],
                            capture_output=True, text=True)
     return probe.stdout.strip() != "no"
 
 
-def missing_seeds(plan):
+def missing_seeds(plan, *, allow_sudo=True):
     """Seed files not on this machine yet. Their folder may be root-only (/etc/openrgb/profiles),
     so ask sudo when we can't look ourselves; without a cached sudo, assume they exist."""
     result = {}
@@ -188,7 +188,7 @@ def missing_seeds(plan):
         # root-only directory. Only root_exists may probe the private leaf.
         guard_parents(Path("/"), rel)
         dest = Path("/") / rel
-        if not root_exists(dest):
+        if not root_exists(dest, allow_sudo=allow_sudo):
             result[dest] = src
     return result
 

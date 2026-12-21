@@ -209,7 +209,10 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
     machine = machine or MACHINE
     visiting = []
 
-    def collect(spec):
+    def collect(key, spec):
+        # Resolve the full graph, but only report requirements owned by named sync modules.
+        if file_scope is not None and key not in file_scope:
+            return
         plan.packages.update(spec.get("packages", []))
         for backend, sources in spec.get("extra", {}).items():
             for source, names in sources.items():
@@ -255,16 +258,16 @@ def resolve(items, roots, variant, choose=None, root=ROOT, *, graph_only=False, 
             require(key, dep)
         for opt in active:
             spec = options[opt]
-            collect(spec)
+            collect(key, spec)
             for dep in spec.get("modules", []):
                 require(key, dep, opt)
-        collect(item)
+        collect(key, item)
         for rel in item.get("local_files", []):
             plan.local_files.setdefault(rel, key)
         if (extra / "variant.toml").exists():
             override = read(extra / "variant.toml", LISTS - {"variants", "arch", "backends"} | {"package_names", "extra"})
             package_tables(extra / "variant.toml", override)
-            collect(override)
+            collect(key, override)
             for dep in override.get("dependencies", []):
                 require(key, dep)
         if not graph_only and (file_scope is None or key in file_scope):

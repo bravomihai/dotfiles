@@ -1,4 +1,5 @@
 """Auto-sync decisions and signature checks, against throwaway git repos and keys."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -49,7 +50,9 @@ class SyncTests(unittest.TestCase):
         pub = (self.tmp / "good.pub").read_text().split()
         (self.author / ".allowed_signers").write_text(f'* namespaces="git" {pub[0]} {pub[1]}\n')
         script = self.author / "install.sh"
-        script.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/.runs"\n')
+        report = {"schema_version": 1, "status": "ok", "pending": {}}
+        script.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/.runs"\n'
+                          f"echo '{json.dumps(report)}'\n")
         script.chmod(0o755)
         (self.author / ".gitignore").write_text(".runs\n")
         self.commit("good", "init")
@@ -87,7 +90,7 @@ class SyncTests(unittest.TestCase):
         real = subprocess.run
         with patch.object(autosync, "notify"), patch("autosync.subprocess.run") as run:
             def fail_sync(cmd, **kwargs):
-                if cmd[-1] == "--sync":
+                if "--sync" in cmd:
                     return subprocess.CompletedProcess(cmd, 1, "", "conflict")
                 return real(cmd, **kwargs)
             run.side_effect = fail_sync
@@ -96,7 +99,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.run_sync()[0], 1)
         (self.machine / "file").write_text("retry")
         self.assertEqual(self.run_sync()[0], 0)
-        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--check"])
+        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--json"])
         self.assertEqual(self.run_sync(), (0, None))
 
     def test_signed_update_is_pulled_and_synced(self):
@@ -104,8 +107,24 @@ class SyncTests(unittest.TestCase):
         status, note = self.run_sync()
         self.assertEqual(status, 0, note)
         self.assertEqual((self.machine / "file").read_text(), "second")
-        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--check"])
+        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--json"])
         self.assertEqual(self.run_sync(), (0, None))
+
+    def test_manual_actions_are_not_failed_syncs(self):
+        report = {"schema_version": 1, "status": "pending", "pending": {"packages": ["tool"]}}
+        (self.author / "install.sh").write_text(f"#!/bin/sh\necho '{json.dumps(report)}'\n")
+        self.commit("good", "requires tool")
+        status, note = self.run_sync()
+        self.assertEqual(status, 0)
+        self.assertIn("packages: tool", note[1])
+        self.assertEqual(self.run_sync(), (0, None))
+
+    def test_invalid_report_preserves_retry(self):
+        (self.author / "install.sh").write_text("#!/bin/sh\necho unrelated text\n")
+        self.commit("good", "bad report")
+        for _ in range(2):
+            self.assertEqual(self.run_sync()[0], 1)
+            self.assertTrue((self.machine / ".git/dotfiles-sync-pending").is_file())
 
     def test_unsigned_or_wrong_key_is_skipped(self):
         self.commit("evil", "sneaky")

@@ -38,11 +38,11 @@ def smbus_driver(cpuinfo=None):
     return driver, vendor or "unknown"
 
 
-def add_files(plan, items, tool, root):
+def add_files(plan, items, tool, root, *, scope=None):
     """Add the detected tool's hook files to plan.system and remember which files feed the image."""
     feeding = set()
     for key in plan.modules:
-        if not items[key].get("initramfs"):
+        if (scope is not None and key not in scope) or not items[key].get("initramfs"):
             continue
         base = root / "modules" / key
         for rel, src in files(base / "system"):
