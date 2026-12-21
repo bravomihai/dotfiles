@@ -4,6 +4,7 @@ import os
 import sys
 import subprocess
 import time
+from pathlib import Path
 
 from common import cmd, DISTRO, HOME, install, note, profile_home, skip
 
