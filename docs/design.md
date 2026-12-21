@@ -4,7 +4,7 @@ Why the installer works the way it does: the architecture and every decision tak
 
 Status: **implemented** (build order steps 1–10), pending review. It describes where `install.sh` and `installer/` went: **one repo that installs on any Linux distro**, for a desktop, a laptop and a headless Raspberry Pi 5. "Where we are today" below describes the code *before* this work. Decisions taken on open questions during implementation are listed in [Resolved during implementation](#resolved-during-implementation).
 
-**Ground rule: distro-neutral by default.** The core (`catalog`, `resolve`, `apply`, modes, profiles, hosts) never names a distro or package manager. Everything distro-specific lives in exactly two places: package backends (§2) and initramfs adapters (§11). Arch is just one backend among `apt`, `dnf` and `pacman`, not the reference. The only Arch-specific text below describes the code as it is today.
+**Ground rule: distro-neutral by default.** The core (`catalog`, `resolve`, `apply`, modes, profiles) never names a distro or package manager. Everything distro-specific lives in exactly two places: package backends (§2) and initramfs adapters (§11). Arch is just one backend among `apt`, `dnf` and `pacman`, not the reference. The only Arch-specific text below describes the code as it is today.
 
 Each section has the same shape: **What**, **Why**, **Decisions**, **Open questions**.
 
@@ -113,9 +113,9 @@ fd = "fd-find"
 
 ## 3. Server variant modules
 
-The server profile `dutchman` installs Bash, Git, minimal Neovim, journald limits and auto-sync. It selects automatic updates where apt or dnf supports them. Neovim starts without plugins or development tools on servers.
+The upstream server profile installs Bash, Git, minimal Neovim, journald limits and auto-sync. It selects automatic updates where apt or dnf supports them. Neovim starts without plugins or development tools on servers.
 
-Docker and Compose are included in `blackpearl` and `silentmary`. The Docker module remains independently selectable. The installer only enables requested services and adds group memberships. It leaves existing system configuration, services and packages in place when a module is retired.
+Docker and Compose are included in the upstream desktop and laptop profiles. The Docker module remains independently selectable. The installer only enables requested services and adds group memberships. It leaves existing system configuration, services and packages in place when a module is retired.
 
 ## 4. `--unmanaged` and `--adopt`
 
@@ -170,7 +170,7 @@ Profiles are machines, named after their hostnames; variants are device types. A
 
 Every successful run writes `config.toml` (atomically, only when it changed); unknown keys or wrong types fail loudly. `--profile` updates it.
 
-**Forks.** Clone → `./install.sh` → pick a profile → save it under `profiles/` → signed commit. Upstream changes come in with a local `git merge -S upstream/main` (GitHub's Sync fork button makes an unsigned merge that auto-sync rejects); a forker's commits come back with `git cherry-pick -S`.
+**Forks.** Clone → copy the closest profile to `profiles/<hostname>.toml` → `./install.sh --profile <hostname>` → signed commit. Upstream changes come in with a local `git merge -S upstream/main` (GitHub's Sync fork button makes an unsigned merge that auto-sync rejects); a forker's commits come back with `git cherry-pick -S`.
 
 **Decisions.**
 - Nothing chooses for the user: no hostname mapping, no hardware, chassis or CPU guess, no preselection or suggestion. Hardware is only read for compatibility (a module's CPU, devices and package manager).
@@ -218,16 +218,16 @@ flowchart LR
     V --> R["real box<br/>hardware only"]
 ```
 
-- GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers on every push: the unit tests (`unittest`) and `./install.sh --profile <p> --dry-run` for every profile valid on that distro.
-- `tests/lab` ([testing.md](testing.md#vm-lab)): disposable KVM guests from pinned cloud images, one provisioned baseline per distribution and a snapshot per scenario. `install` (real Pi-profile install, reboot, services, sync repair, health), `sync` (signed auto-sync against a guest-local remote), `recovery` (diff, restore, remove), `desktop` (variants, then a real Hyprland session and screenshot where Hyprland is packaged), `boot` (real initramfs booted disklessly: drivers live before OpenRGB, synthetic profile loaded). Runs locally before anything reaches the desktop, and manually on Actions (`vm.yml`).
+- GitHub Actions matrix over `archlinux`, `fedora`, `debian` containers, plus `debian` on a native arm64 runner, on every push: the suite (pytest), which includes `./install.sh --profile <p> --dry-run` for every profile against that distro's package index. When all of them pass on `main`, the last job fast-forwards `stable`.
+- `tests/lab` ([testing.md](testing.md#vm-lab)): disposable guests from pinned cloud images (KVM for Arch, Debian and Fedora; an emulated `debian-arm64` guest on request), one provisioned baseline per distribution and a snapshot per scenario. `install` (real Pi-profile install, reboot, services, sync repair, health), `sync` (signed auto-sync against a guest-local remote), `recovery` (diff, restore, remove), `desktop` (variants, then a real Hyprland session on Arch, or the Sway session that stands in for it on Debian and Fedora, and a screenshot), `boot` (real initramfs booted disklessly: drivers live before OpenRGB, synthetic profile loaded). Runs locally before anything reaches the desktop, and manually on Actions (`vm.yml`).
 
 **Decisions.**
 - Containers can't test systemd or initramfs; that's what the VM layer is for.
 - `--dry-run` must not need sudo or a TTY so it runs in CI as-is.
 
-**Open questions.**
-- aarch64 runners (GitHub's arm64 runners) for the Pi profile, or QEMU emulation?
-- Decided: the VM lab stays manual on Actions (minutes), and is run locally before deploying.
+**Decided.**
+- arm64: both. A native GitHub arm64 runner runs the container suite on every push; the lab's emulated `debian-arm64` guest covers installs and boots on request.
+- The VM lab stays manual on Actions (minutes), and is run locally before deploying.
 
 ## 10. Auto-sync by pull
 
@@ -240,7 +240,7 @@ sequenceDiagram
     participant N as notify
     T->>R: git fetch
     alt behind AND clean tree AND tip signed by a key in the machine's allowed_signers
-        R->>R: git pull --ff-only
+        R->>R: git merge --ff-only FETCH_HEAD
         R->>R: install.sh --sync --json (apply and verify user settings)
         R->>N: desktop notification / ntfy (config.toml notify)
     else otherwise
@@ -309,7 +309,6 @@ The Pi is blocked on steps 2 and 3.
 
 - Variants as data or a constant?
 - Package maps keyed by distro `ID` or by backend?
-- arm64 CI runners vs emulation; nightly VM or manual only.
 - Initramfs tool detection by installed binary or by distro.
 
 ## Resolved during implementation
@@ -325,8 +324,8 @@ The Pi is blocked on steps 2 and 3.
 | Initramfs tool detection | by installed binary, mkinitcpio → dracut → initramfs-tools | some distros ship several |
 | Qt offscreen plugin path | resolved at build time from the Qt major OpenRGB links against | Fedora's OpenRGB uses Qt5 |
 | Auto-sync signer list | `~/.config/dotfiles/allowed_signers`, filled by the user only (the installer creates it with a comment), never read from the repository; the timer runs independently of the signer list | a commit can't add a signer, a machine that never commits needs no signing key, and nothing trusts a key behind the user's back |
-| VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
-| arm64 CI | not done | Pi profile is tested on the Pi |
+| VM lab | `tests/lab [scenario] [-d distro] [--debug]`; five scenarios × Arch, Debian, Fedora (KVM) and an opt-in emulated `debian-arm64`, on pinned, checksum-verified cloud images; one cloud-init baseline per distro and a qcow2 overlay per scenario; frozen working-tree archive over SSH on a dynamic localhost port; JSON results; manual `workflow_dispatch` on Actions | reproducible without pushing; no lifecycle flags because every image, snapshot, port and cleanup decision has one right answer; the guest-only serial keeps scenario code off the workstation |
+| arm64 CI | a native arm64 runner for the container suite on every push; an emulated arm64 lab guest, run only with `-d debian-arm64` | the native runner is fast enough for every push; emulation is several times slower, so it stays opt-in |
 | Personal apps | no modules for them | too personal for a system installer; the installer installs only what modules need, and personal apps are the user's job (no extra-packages list, no `packages` in profiles) |
 | Menu "select all" | lists only modules that fully resolve on this machine, dependencies included | selecting an unavailable module used to abort the run |
 | Modules deleted from the repo | dropped from the saved selection silently, nothing uninstalled or disabled | `--sync` and `--health` keep working after a module is removed |
@@ -337,6 +336,11 @@ The Pi is blocked on steps 2 and 3.
 | Early RGB profile formats | hooks and the boot health check accept `profiles/early-rgb.json` (OpenRGB ≥ 1.0) or `early-rgb.orp` (1.0 release candidates, 0.9); the VM boot test saves its profile with the packaged OpenRGB against its fake debug motherboard (`DebugDevices` in OpenRGB.json) | Fedora 45 ships 1.0rc2, which only reads `.orp` from the config root and reports success only when a profile entry matched a detected device; an empty profile can't prove a load |
 | Appearance split | Hyprland options only start or bind things (`bar` installs and starts Waybar, `notifications` installs Mako); looks are standalone Appearance modules (`gtk`, `qt`, `hypr-look`, `hypr-animations`, `waybar`, `mako`), and `hyprland.lua` loads `appearance`/`animations`/`qt` only if present; selection.json v4 adds those modules to the roots of older selections that had them | each look can be dropped on its own; options can't carry files, so the GTK/Qt dark themes stay two modules; Hyprlock stays a dependency of idle-and-lock because hyprlock without a config has no password field |
 | AUR helper | `yay` module (pacman only) is just `[extra.pacman] aur = ["yay-bin"]`, reusing the existing build flow; `bootstrap.packages` drops `yay-bin` when any `yay` is on PATH | no second code path; never replaces a source-built yay |
-| Settings and values | `module.toml` declares `[settings.<name>]` with a `default` and a delivery; values stack module default → `variants/<v>/variant.toml` `[settings]` → profile `[settings.<module>]`, last wins, type-checked against the default; `include` adds the value to the module's generated `values` file (the Lua table that already held menu options), `merge` writes a real copy of an INI-style module file with `Section.Key` replaced and keeps stow from linking it; variants carry no files; host `[vars]` removed | one place for per-machine values instead of file copies per variant or profile; no templating engine; menu options stay separate because they also pull packages and modules |
+| Settings and values | `module.toml` declares `[settings.<name>]` with a `default` and a delivery; values stack module default → `variants/<v>/variant.toml` `[settings]` → profile `[settings.<module>]`, last wins, type-checked against the default; `include` adds the value to the module's generated `values` file (the Lua table that already held menu options), `merge` writes a real copy of an INI-style module file with `Section.Key` replaced and keeps stow from linking it; variants carry values instead of files; host `[vars]` removed | one place for per-machine values instead of file copies per variant or profile; no templating engine; menu options stay separate because they also pull packages and modules |
 | Unavailable modules | `core` packages per module, all packages per option; checked against the installed set and the package index before the menu | modules a distro can't really run (Hyprland on Debian) were offered and then half-installed |
 | Documentation layout | a one-screen README; one file per task under `docs/` (install, configuration, forking, autosync, testing); `docs/modules.md` generated by `installer/module_docs.py`; this file is the only place for reasons; each fact lives in one file and the others link to it | the single README had grown past 450 lines and repeated itself; a generated module reference can't drift from the manifests |
+| Hyprland where it isn't packaged | `sway` declares `instead_of = ["hyprland"]`; a profile that asks for Hyprland gets Sway where Hyprland can't be installed, and keeps Hyprland everywhere else | Debian and Fedora ship no Hyprland; one profile should still give a working desktop there, without a second profile per distro |
+| Tested updates | CI fast-forwards `stable` to a `main` commit once every container job passes; installations follow `stable`, development machines `main`; a checkout that tracks nothing defaults to `stable` | a commit that breaks CI never reaches a machine, and the fast-forward keeps the author's signature so trust still works |
+| Lab host tools | an opt-in `testing` module (x86_64, needs `/dev/kvm`) holds the lab's host packages; `./tests/lab` reads the same list to check the host | one list for the menu, the lab and the VM workflow; it is for working on the dotfiles, so select-all never ticks it |
+| `generic` profile | removed; `profiles/` holds the upstream machines only, and a new machine starts by copying the closest one or by picking a variant | picking the `generic` variant in the first-run menu does the same job, so the profile was a duplicate |
+| Variant files | still supported (`variants/<v>/home/`, `system/`, `seed/`), unused by every module | settings replace per-variant file copies; the code path stays until something needs removing |

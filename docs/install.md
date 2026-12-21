@@ -24,7 +24,7 @@ Start from an installed system with networking, a regular user and sudo. Install
 | `./install.sh hyprland --variant laptop -i` | A module with another variant's hardware settings |
 | `./install.sh --profile <profile> --configs-only` | User files only: no packages, no system changes (Stow must be installed) |
 
-A profile dry run uses the profile's defaults unless you add `-i`. Named modules use their default options and the variant you saved; on a first run without `--variant` the menu asks for one. Modules a machine can't run (wrong variant, CPU or package manager, or a required package this distro doesn't have) drop out of a profile with a "Not available here" note; a module you name explicitly fails instead.
+A profile dry run uses the profile's defaults unless you add `-i`. Named modules use their default options and the variant you saved; on a first run without `--variant` the menu asks for one. Modules a machine can't run (wrong variant, CPU or package manager, or a required package this distro doesn't have) drop out of a profile with a "Not available here" note; a module tied to another package manager (such as `unattended-upgrades` off apt) drops out silently, and a module you name explicitly fails instead.
 
 ## Packages
 
@@ -123,7 +123,7 @@ The full Neovim config (desktop, laptop and generic variants) loads its plugins 
 
 **Laptops.** Check the hardware before the first run (`lspci -nnk | grep -EA3 'VGA|3D|Display'`, `ls /sys/class/backlight`), and after starting the desktop check `hyprctl monitors`, `brightnessctl --list` and `./install.sh --health`. The installer doesn't configure GPU drivers, networking or a login manager.
 
-**Docker.** Blackpearl and Silentmary include Docker and Compose. The module enables Docker and adds you to the docker group. Log out and back in afterwards. Dutchman leaves Docker optional. Removing a module from the repository leaves installed packages, services and system files alone.
+**Docker.** The upstream desktop and laptop profiles include Docker and Compose; the server profile leaves it optional. The module enables Docker and adds you to the docker group. Log out and back in afterwards. Removing a module from the repository leaves installed packages, services and system files alone.
 
 **Early RGB.** The `openrgb` module (desktop, x86_64) installs a unit and hooks for whichever initramfs tool is present (mkinitcpio, dracut or initramfs-tools). The hooks pick the SMBus driver from the CPU vendor and find the right Qt plugin. When those files change, the plan shows the initramfs rebuild and runs it after you confirm. Activation stays yours:
 

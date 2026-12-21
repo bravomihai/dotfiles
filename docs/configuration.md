@@ -11,11 +11,11 @@ profiles/<name>.toml    one machine's variant, modules and values
 
 ## Variants
 
-A variant is the device type: `desktop`, `laptop`, `generic` (another graphical machine) or `server` (headless). It decides which modules and options are offered (a module's `variants` list) and adds hardware defaults: a module's `variants/<variant>/variant.toml` holds extra `packages`, `dependencies` and a `[settings]` table, never files. The list of variants is fixed in the installer.
+A variant is the device type: `desktop`, `laptop`, `generic` (another graphical machine) or `server` (headless). It decides which modules and options are offered (a module's `variants` list) and adds hardware defaults in a module's `variants/<variant>/` folder (see [Writing a module](#writing-a-module)). The list of variants is fixed in the installer.
 
 ## Profiles
 
-A profile names a variant, the modules to preselect and that machine's setting values. Several profiles can share a variant. `profiles/` holds one profile per upstream machine and `generic`, the starting point for anyone else.
+A profile names a variant, the modules to preselect and that machine's setting values. Several profiles can share a variant. `profiles/` holds one profile per upstream machine; copy the closest one to start your own ([forking.md](forking.md#3-create-your-profile)).
 
 ```toml
 variant = "generic"
@@ -101,7 +101,8 @@ default = true
 | `home/` | Stow links into your home |
 | `system/etc/` | root-owned copies, mode 0644 (0755 if executable) |
 | `seed/etc/` | a starting file created only when missing, never compared or replaced |
-| `variants/<v>/variant.toml` | that variant's extra `packages`, `dependencies` and `[settings]` |
+| `variants/<v>/variant.toml` | that variant's additions: any list key below except `variants`, `arch` and `backends`, plus `[package_names]`, `[extra]` and `[settings]` |
+| `variants/<v>/home/`, `system/`, `seed/` | extra files for that variant, installed like the module's own (no module uses this today; prefer a setting) |
 
 Never put credentials in a module.
 
@@ -116,7 +117,12 @@ Never put credentials in a module.
 | `groups` | Groups the user joins |
 | `reload` | Units restarted when their `/etc` files change |
 | `initramfs` | `true` if system file changes need an initramfs rebuild |
-| `values` | Path under your home of the generated Lua table holding option choices and `include` settings |
+| `values` | Path under your home of the generated file holding option choices and `include` settings: a Lua table, or JSON when the path ends in `.json` |
+| `layout` | Path of the generated Waybar layout (Waybar only, see below) |
+| `gsettings` | `[gsettings.<schema>]` tables of desktop settings applied with `gsettings` |
+| `instead_of` | Modules this one stands in for where they can't be installed (Sway for Hyprland) |
+| `devices` | Device paths that must exist, e.g. `/dev/kvm` |
+| `opt_in` | `true`: never ticked by default, by a section or by select-all |
 | `[settings.<name>]` | A setting (see above) |
 | `[package_names.<distro or backend>]` | Names that differ there; `false` means not packaged |
 | `[extra.pacman] aur = [...]` | AUR packages |

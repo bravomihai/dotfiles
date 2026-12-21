@@ -1,4 +1,4 @@
 variant = "server"
-# Modules a distro can't run (e.g. unattended-upgrades off apt) drop out with a note.
+# Modules tied to another package manager (unattended-upgrades off apt, dnf-automatic off dnf) drop out silently.
 modules = ["bash", "git", "nvim", "journald", "autosync",
            "unattended-upgrades", "dnf-automatic"]
