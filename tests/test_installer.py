@@ -762,3 +762,10 @@ class SwayTests(unittest.TestCase):
             (root / "modules/a/module.toml").write_text('name = "A"\ninstead_of = ["nope"]\n')
             with self.assertRaisesRegex(ValueError, "instead_of"):
                 catalog(root)
+
+
+class ModuleDocsTests(unittest.TestCase):
+    def test_module_reference_matches_the_manifests(self):
+        p = subprocess.run([sys.executable, "-IB", ROOT / "installer/module_docs.py", "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, "Run python3 -IB installer/module_docs.py\n" + p.stdout + p.stderr)

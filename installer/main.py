@@ -640,7 +640,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
                f" SMBus driver {driver or 'none'} ({vendor})", keep=True)
         if rebuild:
             report("Rebuild initramfs:", " ".join(image_tool.rebuild), keep=True)
-        report("Early RGB stays opt-in: kernel command line and preset are yours to change. See README.", keep=True)
+        report("Early RGB stays opt-in: kernel command line and preset are yours to change. See docs/install.md#hardware-notes.", keep=True)
     packages_pending = request.pending
     pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signer)
     if short:
