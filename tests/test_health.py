@@ -50,6 +50,18 @@ class HealthCLI(unittest.TestCase):
                 self.assertTrue("list-units" in line or line == f"-C {ROOT} rev-parse HEAD", line)
         return result["scope"], {c["id"]: c for c in result["checks"]}
 
+    def test_autosync_off_without_signer_list_or_by_config(self):
+        _, checks = self.report("autosync")
+        self.assertEqual(checks["automation.signers"]["status"], "warn")
+        self.assertIn("user.signingkey", checks["automation.signers"]["fix"])
+        self.assertNotIn("services.user.dotfiles-sync.timer", checks)
+        config = self.home / ".config/dotfiles/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text("[autosync]\nenabled = false\n")
+        _, checks = self.report("autosync")
+        self.assertEqual(checks["automation.enabled"]["status"], "skip")
+        self.assertNotIn("automation.signers", checks)
+
     def test_unconfigured_no_install(self):
         scope, checks = self.report()
         self.assertFalse(scope)

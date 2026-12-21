@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
 import autosync
+import machine
 import signers
 
 
@@ -23,14 +24,16 @@ class DecideTests(unittest.TestCase):
         self.assertIn("not signed", autosync.decide(2, 0, False, False)[1])
         self.assertEqual(autosync.decide(2, 0, False, True), ("pull", "2 new commit(s)"))
 
-    def test_ntfy_url_is_local(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {"XDG_CONFIG_HOME": tmp}
-            self.assertIsNone(autosync.ntfy_url(env))
+    def test_notify_url_comes_from_config(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}), \
+                patch.object(autosync, "REPO", Path(tmp)), patch("urllib.request.urlopen") as urlopen, \
+                patch.object(autosync.shutil, "which", return_value=None):
+            autosync.notify("t", "b")
+            urlopen.assert_not_called()
             (Path(tmp) / "dotfiles").mkdir()
-            (Path(tmp) / "dotfiles/ntfy").write_text("https://ntfy.example/topic\n")
-            self.assertEqual(autosync.ntfy_url(env), "https://ntfy.example/topic")
-
+            (Path(tmp) / "dotfiles/config.toml").write_text('[autosync]\nnotify = "https://ntfy.example/topic"\n')
+            autosync.notify("t", "b")
+            self.assertEqual(urlopen.call_args.args[0].full_url, "https://ntfy.example/topic")
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("ssh-keygen"), "git and ssh-keygen needed")
 class SyncTests(unittest.TestCase):
@@ -70,10 +73,13 @@ class SyncTests(unittest.TestCase):
                               cwd=cwd or self.author, check=True, capture_output=True, text=True)
 
     def commit(self, key, message):
+        self.commit_to("main", message, key)
+
+    def commit_to(self, branch, message, key="good"):
         (self.author / "file").write_text(message)
         self.git("add", "-A")
         self.git("-c", "gpg.format=ssh", "-c", f"user.signingkey={self.tmp / key}", "commit", "-q", "-S", "-m", message)
-        self.git("push", "-q", "origin", "main")
+        self.git("push", "-q", "origin", f"HEAD:{branch}")
 
     def run_sync(self):
         with patch.object(autosync, "notify") as notify:
@@ -159,6 +165,25 @@ class SyncTests(unittest.TestCase):
         self.signers.write_text("# edited\n")
         self.assertEqual(signers.ensure(), self.signers)
         self.assertEqual(self.signers.read_text(), "# edited\n")
+
+    def test_disabled_in_config_does_nothing(self):
+        self.commit("good", "second")
+        machine.save({"profile": None, "autosync": {**machine.AUTOSYNC, "enabled": False}})
+        self.assertEqual(self.run_sync(), (0, None))
+        self.assertEqual((self.machine / "file").read_text(), "init")
+
+    def test_follows_the_configured_remote_and_branch(self):
+        self.git("push", "-q", "origin", "main:other")
+        self.git("-C", self.author, "checkout", "-q", "-b", "other")
+        self.commit_to("other", "on other")
+        machine.save({"profile": None, "autosync": {**machine.AUTOSYNC, "branch": "other"}})
+        status, note = self.run_sync()
+        self.assertEqual(status, 1)
+        self.assertIn("auto-sync follows other", note[1])
+        self.git("fetch", "-q", "origin", cwd=self.machine)
+        self.git("checkout", "-q", "-b", "other", "origin/main", cwd=self.machine)
+        self.assertEqual(self.run_sync()[0], 0)
+        self.assertEqual((self.machine / "file").read_text(), "on other")
 
     def test_dirty_tree_is_skipped(self):
         self.commit("good", "second")

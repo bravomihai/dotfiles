@@ -23,6 +23,8 @@ def updates(tmp):
     cmd("git", "config", "--global", "user.signingkey", tmp / "trusted.pub")
     install("autosync", "--configs-only")
     signers = HOME / ".config/dotfiles/allowed_signers"
+    config = (HOME / ".config/dotfiles/config.toml").read_text()
+    assert 'remote = "origin"' in config and 'branch = "main"' in config, config
     assert (tmp / "trusted.pub").read_text().split()[1] in signers.read_text()
     assert not Path(".git").exists() and not Path(".allowed_signers").exists()
     cmd("git", "init", "-b", "main")
@@ -51,9 +53,8 @@ def updates(tmp):
         sign = ["-S"] if signer else []
         tip = git("-c", f"user.signingkey={tmp / signer}", "commit-tree", tree, "-p", "HEAD",
                   *sign, "-m", "test: " + name)
-        # Each candidate is a disposable branch in the guest-only remote.
-        git("push", "origin", f"{tip}:refs/heads/{name}")
-        git("branch", "--set-upstream-to=origin/" + name)
+        # Each candidate replaces main in the guest-only remote, the branch config.toml follows.
+        git("push", "--force", "origin", f"{tip}:refs/heads/main")
         return tip
 
     def auto(code, message):

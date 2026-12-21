@@ -12,6 +12,7 @@ import subprocess
 import autosync
 import bootstrap
 import health_boot
+import machine as machine_config
 import preferences
 import signers
 from apply import guard, link_matches, missing_groups
@@ -161,6 +162,11 @@ def automation(report, home):
     report.test("automation.entry", entry.is_file() and entry.resolve() == Path(autosync.__file__).resolve()
                 and os.access(home / "dotfiles/install.sh", os.X_OK), "Timer points to this checkout.",
                 "The timer cannot run this checkout.", "Check the ~/dotfiles path and install.sh permissions.")
+    config = machine_config.load()["autosync"]
+    if not config["enabled"]:
+        report.add("automation.enabled", "skip", f"Auto-sync is off in {machine_config.path()}.",
+                   "Set enabled = true under [autosync] to turn it on.")
+        return
     trusted = signers.path()
     if not trusted.is_file():
         report.add("automation.signers", "warn", f"Auto-sync is off: no signer list at {trusted}.", signers.HINT)
@@ -185,7 +191,7 @@ def automation(report, home):
     if marker and (ROOT / marker).is_file():
         report.add("automation.retry", "warn", "An interrupted sync left a pending update.",
                    "Review journalctl --user -u dotfiles-sync.service before the next retry.")
-    counts = git("rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+    counts = git("rev-list", "--left-right", "--count", f"HEAD...refs/remotes/{config['remote']}/{config['branch']}")
     if counts is None:
         report.add("automation.upstream", "warn", "No readable upstream.", "Check git branch -vv.")
         return
@@ -194,7 +200,7 @@ def automation(report, home):
                 f"{ahead} ahead, {behind} behind the last fetched upstream.",
                 "Review git status and the auto-sync journal.", "warn")
     if behind:
-        report.test("automation.update", autosync.verify("@{upstream}"), "Upstream signature verified.",
+        report.test("automation.update", autosync.verify(f"refs/remotes/{config['remote']}/{config['branch']}"), "Upstream signature verified.",
                     "Upstream tip failed signature verification.", "Review the incoming commit and trusted signers.")
 
 

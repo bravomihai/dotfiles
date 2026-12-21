@@ -1,5 +1,6 @@
 """Pull-based auto-sync. Every machine pulls; nothing ever pushes into one.
 
+Settings come from ~/.config/dotfiles/config.toml ([autosync] enabled, remote, branch, notify).
 fetch → if behind, clean, not diverged and the new tip is signed by a key in
 this machine's ~/.config/dotfiles/allowed_signers (never the repository's) →
 fast-forward → install.sh --sync.
@@ -14,6 +15,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import ROOT
+import machine
 import signers
 import sync_report
 
@@ -27,19 +29,18 @@ def git(*args, check=True):
     return proc
 
 
-def ntfy_url(env=None):
-    """Optional phone notifications: an ntfy topic URL in a local file (a secret, never in the repo)."""
-    env = os.environ if env is None else env
-    config = Path(env.get("XDG_CONFIG_HOME") or Path(env.get("HOME", "~")).expanduser() / ".config")
-    path = config / "dotfiles/ntfy"
-    return path.read_text().strip() if path.is_file() else None
+def settings():
+    return machine.load(repo=REPO)["autosync"]
 
 
 def notify(title, body):
     print(f"{title}: {body}")
     if shutil.which("notify-send") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
         subprocess.run(["notify-send", "--app-name=dotfiles", title, body], check=False)
-    url = ntfy_url()
+    try:
+        url = settings()["notify"]
+    except (OSError, ValueError):
+        url = ""
     if url:
         request = urllib.request.Request(url, data=body.encode(), headers={"Title": title})
         try:
@@ -75,8 +76,16 @@ def sync():
     if not signers.path().is_file():
         notify("dotfiles sync skipped", f"no {signers.path()}: run ./install.sh with an SSH signing key set")
         return 1
-    git("fetch", "--quiet")
-    upstream = git("rev-parse", "@{upstream}").stdout.strip()
+    config = settings()
+    if not config["enabled"]:
+        print(f"auto-sync is off in {machine.path()}")
+        return 0
+    branch = git("branch", "--show-current").stdout.strip()
+    if branch != config["branch"]:
+        notify("dotfiles sync skipped", f"checkout is on {branch or 'a detached HEAD'}, auto-sync follows {config['branch']}")
+        return 1
+    git("fetch", "--quiet", config["remote"], config["branch"])
+    upstream = git("rev-parse", "FETCH_HEAD").stdout.strip()
     marker = REPO / git("rev-parse", "--git-path", "dotfiles-sync-pending").stdout.strip()
     counts = git("rev-list", "--left-right", "--count", f"HEAD...{upstream}").stdout.split()
     ahead, behind = map(int, counts)

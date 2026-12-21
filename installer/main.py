@@ -17,6 +17,7 @@ import bootstrap
 import diff as drift
 import hosts
 import initramfs
+import machine
 import catalog as catalog_module
 import menu
 import openrgb
@@ -145,6 +146,7 @@ def dispatch(args, items, profiles, parser):
     previous, gone = load_selection(state, profiles, items)
     if gone:
         print("No longer in this checkout, dropped from the saved selection:", ", ".join(sorted(gone)))
+    config = machine.load()
     nav = menu.Navigation()
     # A run that can install asks for sudo up front, before the menu, so the kernel can be kept off
     # a text console for the whole run. Previews, diffs and user-file-only runs never need it.
@@ -154,7 +156,7 @@ def dispatch(args, items, profiles, parser):
         progress.sudo_keepalive()
     with progress.quiet_console() if early else contextlib.nullcontext():
         return nav.run(lambda: configure(args, items, profiles, parser, home, state, previous, nav, backend, host,
-                                         inventory))
+                                         inventory, config))
 
 
 def load_selection(state, profiles, items):
@@ -196,11 +198,12 @@ def health_command(args, items, profiles, parser):
                    "Inspect selection.json and reapply your intended selection.")
         previous, gone = {}, set()
     try:
+        config = machine.load()
         profile = args.profile
         scoped = bool(args.modules)
         replay = not profile and not scoped
         if replay and previous:
-            profile = previous.get("profile")
+            profile = config["profile"] or previous.get("profile")
             if profile and profile not in profiles:
                 report.add("system.profile", "warn", "Saved profile no longer exists.",
                            "Choose a current profile in ./install.sh.")
@@ -240,8 +243,8 @@ def health_command(args, items, profiles, parser):
                            "Unavailable here " + ", ".join(unavailable), "Review module requirements.")
         if not roots:
             raise ValueError("No compatible modules")
-        plan = resolve(items, roots, variant, choose, profile=profile or previous.get("profile"))
-        if "autosync" in plan.modules and not signers.path().is_file():
+        plan = resolve(items, roots, variant, choose, profile=profile or config["profile"] or previous.get("profile"))
+        if "autosync" in plan.modules and not (config["autosync"]["enabled"] and signers.path().is_file()):
             plan.user_services.discard("dotfiles-sync.timer")  # Off by design; automation.signers says why.
         if host:
             plan.generated.update(host.render_vars())
@@ -429,7 +432,11 @@ def usable(items, key, variant):
     return True
 
 
-def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None, inventory=None):
+def configure(args, items, profiles, parser, home, state, previous, nav, backend=None, host=None, inventory=None,
+              config=None):
+    config = config or machine.load()
+    # The machine's profile lives in config.toml, outside the repository; --profile changes it.
+    current = config["profile"] if config["profile"] in profiles else None
     profile = args.profile
     notes = []
     scope = set(args.modules) if args.sync and args.modules else None
@@ -441,7 +448,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             unknown = scope.difference(previous["options"])
             if unknown:
                 parser.error("Not in saved selection: " + ", ".join(sorted(unknown)))
-    if not replay and not profile and not args.modules and host:
+    if not replay and not profile and not args.modules and current:
+        profile = current
+        notes.append(f"Profile: {profile} (from {machine.path()})")
+    elif not replay and not profile and not args.modules and host:
         profile = host.profile
         notes.append(f"Profile: {profile} (from hosts/{host.path.name})")
     if not replay and not profile and not args.modules:
@@ -457,7 +467,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         labels = {name: f"{name} ({spec['variant']})" if "variant" in spec else name
                   for name, spec in profiles.items()}
         profile = nav.select("Profile", labels, [last] if last else [], single=True)[0]
-    if host and host.profile != (previous.get("profile") if replay else profile):
+    if host and host.profile != ((current or previous.get("profile")) if replay else profile):
         host = None
     nav.scope = profile
     preset = profiles.get(profile, {})
@@ -500,8 +510,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         raise SystemExit("No modules selected.")
     if replay:
         chooser = replay_options(previous["options"])
-    # Editing modules outside a profile keeps the saved profile, and with it the machine's own files.
-    plan = resolve(items, roots, variant, chooser, file_scope=scope, profile=profile or saved.get("profile"))
+    # Editing modules outside a profile keeps the machine's profile, and with it its own files.
+    machine_profile = profile or current or saved.get("profile")
+    plan = resolve(items, roots, variant, chooser, file_scope=scope, profile=machine_profile)
     if scope and scope.difference(plan.modules):
         parser.error("Requested module is no longer active in this checkout.")
     if host and not scope:
@@ -512,7 +523,11 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         roots = plan.independent(roots)
 
     def save_selection():
-        if args.sync or args.dry_run or args.diff:
+        if args.dry_run or args.diff:
+            return
+        # Older installs get their config.toml here, including from auto-sync's own --sync.
+        machine.save({**machine.load(repo=ROOT), "profile": machine_profile})
+        if args.sync:
             return
         preferences = {**saved.get("preferences", {}), **plan.modules, **nav.preferences}
         if not profile and saved:
@@ -559,7 +574,10 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report(f"  {marker} {key}", ", ".join(selected), "← " + reason if reason else "")
     # Auto-sync trusts only this machine's own key. Without one it stays off.
     new_signer = None
-    if "autosync" in plan.modules and not args.remove and not signers.path().is_file():
+    if "autosync" in plan.modules and not config["autosync"]["enabled"]:
+        plan.user_services.discard("dotfiles-sync.timer")
+        report(f"Auto-sync is off in {machine.path()}", keep=True)
+    elif "autosync" in plan.modules and not args.remove and not signers.path().is_file():
         new_signer = signers.machine_key()
         if new_signer:
             report(f"Auto-sync signer: {signers.path()} from your Git signing key", keep=True)
@@ -674,6 +692,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
     if not pending:
         if args.sync:
             print("User settings: Already up to date.")
+            save_selection()
             return finish_sync()
         if interactive and not args.dry_run and not args.diff and not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")

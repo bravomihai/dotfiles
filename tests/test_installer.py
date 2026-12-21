@@ -330,6 +330,25 @@ class InstallerTests(unittest.TestCase):
         self.assertIn(f'* namespaces="git" {key[0]} {key[1]}', signers.read_text())
         self.assertIn("Already up to date", self.cli("autosync", "--configs-only"))
 
+    def test_machine_config_holds_the_profile(self):
+        config = self.home / ".config/dotfiles/config.toml"
+        self.cli("--profile", "generic", "--configs-only", "--dry-run", answers="\n\n\n\n")
+        self.assertFalse(config.exists())
+        self.cli("--profile", "generic", "--configs-only", answers="\n\n\n\ny\n")
+        data = tomllib.loads(config.read_text())
+        self.assertEqual(data["profile"], "generic")
+        self.assertEqual(set(data["autosync"]), {"enabled", "remote", "branch", "notify"})
+        self.assertIn("Profile: generic (from", self.cli("--configs-only", "--dry-run", answers="\n\n\n\n"))
+        # The file is the machine's: a hand edit wins on the next run, and --profile rewrites it.
+        config.write_text(config.read_text().replace('"generic"', '"silentmary"'))
+        self.assertIn("Profile: silentmary (from", self.cli("--configs-only", "--dry-run", answers="\n\n\n\n"))
+        self.cli("--profile", "generic", "--configs-only", answers="\n\n\n\ny\n")
+        self.assertEqual(tomllib.loads(config.read_text())["profile"], "generic")
+        config.write_text(config.read_text().replace("enabled = true", "enabled = false"))
+        self.assertIn("Auto-sync is off", self.cli("autosync", "--configs-only", "--dry-run"))
+        config.write_text("profile = 3\n")
+        self.assertIn("invalid profile", self.cli("--configs-only", "--dry-run", status=1))
+
     def test_saved_profile_keeps_its_files(self):
         hardware = self.home / ".config/hypr/hardware.lua"
         own = ROOT / "profiles/blackpearl/hyprland/home/.config/hypr/hardware.lua"
