@@ -230,6 +230,27 @@ A host file sets `profile`, adds `extra` modules, removes `skip` modules, and it
 
 Without a host file the menu remembers the previous selection. On first use it suggests `silentmary` for a portable chassis or battery, `dutchman` for other aarch64 machines and `blackpearl` otherwise. You can change the suggestion before continuing. Older saved selections and `--profile` commands using `desktop`, `laptop` or `server` still work. A profile file with the exact requested name takes precedence.
 
+## Diagnose an installation
+
+Use `./install.sh --check` to see what the installer would change. Use `./install.sh --doctor` to check whether the selected setup works. A machine can pass `--check` and still have a Neovim build that lacks `vim.pack.add`, an inactive timer or a monitor that Hyprland did not detect.
+
+| Command | What it inspects |
+| --- | --- |
+| `./install.sh --doctor` | The last applied selection. On a new machine it uses the host mapping if present, otherwise it reports basic system health. |
+| `./install.sh --doctor --profile blackpearl` | The named profile’s defaults, including matching host overrides. Substitute `silentmary`, `dutchman`, `generic` or a custom profile. |
+| `./install.sh --doctor nvim` | Neovim and its dependencies, including the language servers selected for the current variant. |
+| `./install.sh --doctor waybar --variant laptop` | A module for a specific variant. Saved features for that variant take precedence over defaults. |
+| `./install.sh --doctor --json` | The report as a single JSON document for scripts and VM tests. You can also add `--json` to the scoped commands above. |
+
+Run it as your usual user. It never prompts for sudo, installs packages, starts services, fetches Git updates or applies fixes. It checks the local package database, managed links, generated settings, system files, failed units, enabled timers and group membership. The selected modules determine which additional checks run.
+
+- Run desktop checks from a Hyprland terminal to include configuration errors, active monitors, Waybar, audio and desktop portals.
+- Neovim runs with a temporary home and no user configuration or plugins. The report checks for the native package API and looks for selected toolchain executables on `PATH`.
+- For early OpenRGB, the report checks the boot request, the default initramfs when readable, and the current boot journal for driver order and profile loading. Missing evidence is reported separately. Your private lighting settings stay untouched.
+- Auto-sync checks the timer entry point, trusted Git signatures, pending retries and the last fetched upstream. Run `git fetch` separately if you need a fresh comparison.
+
+Each check has an `id`, `status`, `message` and optional remedy in `fix`. A `warn` calls for review, such as a custom system file. A `skip` means the check was unavailable or inapplicable, such as a private boot image. A `fail` identifies a problem such as a broken link. Exit status is **0** for a report without failures, **1** for any failure and **2** for invalid arguments. JSON schema version 1 includes `scope`, `status`, `counts` and `checks`. Inspect the individual results when your automation requires a check to have run and passed.
+
 ## Drift, undo and new config
 
 | Command | What it does |
@@ -295,7 +316,7 @@ Tests use temporary home directories, real Stow and, if installed, Hyprland's co
 docker run --rm -v "$PWD:/src:ro" debian:stable /src/tests/ci.sh          # suite + every profile's dry run
 docker run --rm -v "$PWD:/src:ro" archlinux:latest /src/tests/initramfs.sh  # build a real image with the RGB hook
 tests/boot-openrgb.sh /path/to/vmlinuz-linux /path/to/test.img              # boot the matching Arch test pair in KVM
-tests/vm.sh debian                                                          # real server install in a KVM guest
+tests/vm.sh debian                                                          # dutchman install, reboot, --check and --doctor in KVM
 ```
 
 
