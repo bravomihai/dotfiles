@@ -1,0 +1,179 @@
+"""A disposable KVM guest. No libvirt state, shared host directories or SSH agent."""
+import json
+from pathlib import Path
+import re
+import shlex
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+STOP = threading.Event()
+TOOLS = {
+    "arch": "sudo pacman -Syu --noconfirm --needed git rsync python stow",
+    "debian": "sudo apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git rsync python3 stow",
+    "fedora": "sudo dnf -y install git-core rsync python3 stow",
+}
+
+
+def run(cmd, *, log, timeout=600, data=None, check=True, output=None):
+    """Bound external operations, including guest commands, and reap children on cancellation."""
+    with log.open("ab") as stream:
+        stream.write(("\n$ " + shlex.join(map(str, cmd)) + "\n").encode())
+        stream.flush()
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=output or stream, stderr=stream) as child:
+            end = time.monotonic() + timeout
+            try:
+                while not STOP.is_set():
+                    try:
+                        child.communicate(data, timeout=1)
+                        if check and child.returncode:
+                            raise RuntimeError(f"{cmd[0]} exited {child.returncode}. See {log.name}")
+                        return child.returncode
+                    except subprocess.TimeoutExpired:
+                        data = None
+                        if time.monotonic() > end:
+                            raise TimeoutError(f"{cmd[0]} timed out. See {log.name}")
+                raise InterruptedError("Cancelled")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+
+def seed(work, log):
+    key = work / "key"
+    run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], log=log)
+    user = dict(name="tester", sudo="ALL=(ALL) NOPASSWD:ALL", shell="/bin/bash",
+                ssh_authorized_keys=[key.with_suffix(".pub").read_text().strip()])
+    (work / "user-data").write_text("#cloud-config\n" + json.dumps({"users": [user]}) + "\n")
+    run(["cloud-localds", work / "seed.iso", work / "user-data"], log=log)
+
+
+def overlay(base, dest, log):
+    run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, dest, "40G"], log=log)
+
+
+def forwarded_port(info):
+    match = re.search(r"TCP\[HOST_FORWARD\]\s+\S+\s+127\.0\.0\.1\s+(\d+)\s+\S+\s+22\b", info)
+    if not match:
+        raise RuntimeError("QEMU did not publish an SSH port")
+    return int(match[1])
+
+
+class Guest:
+    def __init__(self, work, disk, out, debug=False):
+        self.work, self.disk, self.out, self.debug = work, disk, out, debug
+        self.log = out / "run.log"
+        self.process = None
+        self.ssh = None
+
+    def __enter__(self):
+        # UNIX socket paths have a short length limit. Use a private, short directory.
+        self.sockets = tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp")
+        self.monitor = Path(self.sockets.name) / "qmp"
+        self.vnc = self.monitor.with_name("display")
+        cmd = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "4096",
+               "-display", "none", "-vga", "virtio", "-monitor", "none", "-no-user-config",
+               "-qmp", f"unix:{self.monitor},server=on,wait=off",
+               "-smbios", "type=1,serial=dotfiles-test-lab",
+               "-drive", f"file={self.disk},if=virtio,format=qcow2",
+               "-drive", f"file={self.work / 'seed.iso'},if=virtio,format=raw,readonly=on",
+               "-nic", "user,model=virtio,hostfwd=tcp:127.0.0.1:0-:22",
+               "-serial", f"file:{self.out / 'console.log'}"]
+        if self.debug:
+            cmd.extend(["-vnc", f"unix:{self.vnc}"])
+        try:
+            with self.log.open("ab") as log:
+                self.process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            self.wait(self.monitor.exists, 15, "QEMU monitor")
+            port = forwarded_port(self.command("info usernet"))
+            self.ssh = ["ssh", "-F", "/dev/null", "-i", str(self.work / "key"), "-p", str(port),
+                        "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+                        "-o", "StrictHostKeyChecking=accept-new", "-o", "HostKeyAlias=lab",
+                        "-o", f"UserKnownHostsFile={self.work / 'known_hosts'}", "-o", "ConnectTimeout=4",
+                        "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3"]
+            self.ready()
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def command(self, command):
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(8)
+            sock.connect(str(self.monitor))
+            with sock.makefile("rwb") as channel:
+                json.loads(channel.readline())
+                for msg in ({"execute": "qmp_capabilities"},
+                            {"execute": "human-monitor-command", "arguments": {"command-line": command}}):
+                    channel.write(json.dumps(msg).encode() + b"\n")
+                    channel.flush()
+                    while True:
+                        response = json.loads(channel.readline())
+                        if "error" in response:
+                            raise RuntimeError(str(response["error"]))
+                        if "return" in response:
+                            break
+                return response["return"]
+
+    def wait(self, predicate, timeout, label):
+        end = time.monotonic() + timeout
+        while not STOP.is_set():
+            if self.process.poll() is not None:
+                raise RuntimeError(f"QEMU exited while waiting for {label}. See run.log and console.log")
+            if predicate():
+                return
+            if time.monotonic() > end:
+                raise TimeoutError(f"Timed out waiting for {label}")
+            STOP.wait(1)
+        raise InterruptedError("Cancelled")
+
+    def remote(self, command, **kwargs):
+        return run([*self.ssh, "tester@127.0.0.1", command], log=self.log, **kwargs)
+
+    def ready(self):
+        self.wait(lambda: self.remote("true", check=False, timeout=12) == 0, 300, "SSH")
+        self.remote("cloud-init status --wait && "
+                    "sudo -n grep -qx dotfiles-test-lab /sys/class/dmi/id/product_serial", timeout=240)
+
+    def reboot(self):
+        self.remote("cat /proc/sys/kernel/random/boot_id > ~/before-boot && sudo -n systemctl reboot", check=False)
+        self.wait(lambda: self.remote('test "$(cat ~/before-boot)" != "$(cat /proc/sys/kernel/random/boot_id)"',
+                                      check=False, timeout=12) == 0, 300, "a new boot ID")
+        self.ready()
+
+    def provision(self, distro, files):
+        self.remote(TOOLS[distro], timeout=1200)
+        self.remote("mkdir -p ~/dotfiles")
+        run(["rsync", "-a", "--from0", "--files-from=-", "-e", shlex.join(self.ssh),
+             str(ROOT) + "/", "tester@127.0.0.1:dotfiles/"], data=files, log=self.log)
+        self.remote("sudo -n systemctl poweroff", check=False)
+        self.process.wait(timeout=90)
+        if self.process.returncode:
+            raise RuntimeError("Guest did not shut down cleanly")
+
+    def inspect(self):
+        print(f"VNC console available at unix:{self.vnc}\nExit the SSH shell to discard this guest.", flush=True)
+        subprocess.run([*self.ssh, "-tt", "tester@127.0.0.1"])
+
+    def collect(self):
+        for name, command in (("journal.log", "sudo -n journalctl -b --no-pager -n 350"),
+                              ("installer.log", "cat ~/.local/state/dotfiles/logs/latest.log"),
+                              ("health.json", "cd dotfiles && ./install.sh --health --json")):
+            with (self.out / name).open("wb") as stream:
+                self.remote(command, check=False, timeout=75, output=stream)
+
+    def close(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.sockets.cleanup()
+
+    def __exit__(self, *_):
+        self.close()
