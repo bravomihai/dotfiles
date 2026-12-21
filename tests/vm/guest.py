@@ -175,10 +175,14 @@ class Guest:
     def collect(self):
         for name, command in (("journal.log", "sudo -n journalctl -b --no-pager -n 350"),
                               ("installer.log", "cat ~/.local/state/dotfiles/logs/latest.log"),
+                              ("desktop-debug.txt", "cat ~/desktop-debug.txt 2>/dev/null"),
                               ("health.json", "if test -f ~/desktop-health.json; then cat ~/desktop-health.json; "
                                "else cd dotfiles && ./install.sh --health --json; fi")):
-            with (self.out / name).open("wb") as stream:
+            path = self.out / name
+            with path.open("wb") as stream:
                 self.remote(command, check=False, timeout=75, output=stream)
+            if not path.stat().st_size:
+                path.unlink()  # Only artifacts that say something.
 
     def close(self):
         if self.process and self.process.poll() is None:

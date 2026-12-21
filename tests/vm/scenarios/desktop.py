@@ -59,7 +59,8 @@ fi
     cmd("wpctl", "status")
     cmd("notify-send", "Dotfiles lab", "Wayland notification")
     cmd("pgrep", "-x", "mako")
-    cmd("hyprctl", "dispatch", "exec", "kitty --title LAB-TERMINAL")
+    # Hyprland 0.57's Lua config takes Lua dispatchers, as the repository's keybindings do.
+    cmd("hyprctl", "dispatch", 'hl.dsp.exec_cmd("kitty --title LAB-TERMINAL")')
     def terminal():
         clients = json.loads(cmd("hyprctl", "-j", "clients", echo=False))
         return any(c["class"].lower() == "kitty" and c["mapped"] for c in clients)
@@ -92,9 +93,33 @@ def run():
             "ttf-dejavu", "polkit", timeout=600)
 
 
+DIAGNOSTICS = (
+    "env | grep -E '^(XDG_|WAYLAND|HYPRLAND|DBUS)' | sort",
+    "ls -la \"$XDG_RUNTIME_DIR\" \"$XDG_RUNTIME_DIR\"/hypr/* 2>&1",
+    "Hyprland --version 2>&1 | head -3",
+    "hyprctl instances 2>&1",
+    "hyprctl configerrors; echo \"exit $?\"",
+    "hyprctl -j monitors 2>&1 | head -40",
+    "pgrep -a -u \"$USER\" 'Hypr|hypr|waybar|mako|pipewire|wireplumber|xdg-desktop' 2>&1",
+    "systemctl --user --no-pager status 2>&1 | head -60",
+    "journalctl --user -b --no-pager -n 120 2>&1",
+    "tail -120 ~/hypr.log 2>&1",
+    "sudo -n journalctl -b -u getty@tty1 --no-pager -n 20",
+)
+
+
+def diagnose():
+    """Everything needed to tell readiness, sockets, environment and config apart, in one file."""
+    with (HOME / "desktop-debug.txt").open("w") as out:
+        for command in DIAGNOSTICS:
+            p = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=30)
+            out.write(f"$ {command}\n{p.stdout}{p.stderr}\n")
+
+
 def after_reboot():
     # Start a new login after installing the audio stack and its user sockets.
     try:
         session()
-    finally:
-        cmd("sh", "-c", "tail -80 ~/hypr.log; sudo journalctl -b -u getty@tty1 --no-pager -n 16", expected=(0, 1))
+    except BaseException:
+        diagnose()
+        raise
