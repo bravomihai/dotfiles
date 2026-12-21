@@ -13,6 +13,8 @@ LISTS = {"packages", "core", "dependencies", "services", "variants", "arch", "ba
 PACKAGE = r"[a-z0-9][a-zA-Z0-9_+@.:-]*"
 # The only place variants are named. server means headless.
 VARIANTS = ("desktop", "laptop", "generic", "server")
+# Migrate names stored before profiles were separated from device variants.
+LEGACY_PROFILES = {"desktop": "blackpearl", "laptop": "silentmary", "server": "dutchman"}
 # CPU architecture as uname -m reports it, e.g. x86_64 or aarch64.
 MACHINE = platform.machine()
 # Detected package backend name, "none" for configs-only, None to skip the check.
@@ -24,11 +26,13 @@ INSTALLABLE = None
 PACKAGE_STATUS = None
 
 
-def module_packages(item):
-    """A module's own packages as (common name, name here, status), extra sources for this backend included."""
+def module_packages(item, extra=()):
+    """A module's own packages as (common name, name here, status), extra sources for this backend included.
+    extra: packages its variant adds."""
     if PACKAGE_STATUS is None:
         return []
-    rows = [(p, *PACKAGE_STATUS(p, item.get("package_names", {}))) for p in item.get("packages", [])]
+    packages = dict.fromkeys([*item.get("packages", []), *extra])
+    rows = [(p, *PACKAGE_STATUS(p, item.get("package_names", {}))) for p in packages]
     for source, names in item.get("extra", {}).get(BACKEND, {}).items():
         rows += [(n, *PACKAGE_STATUS(n, {}, source)) for n in names]
     return rows

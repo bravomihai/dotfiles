@@ -2,8 +2,9 @@
 import curses
 from collections import Counter
 from dataclasses import dataclass
+import tomllib
 
-from catalog import module_packages, resolve, reasons, options_for
+from catalog import ROOT, module_packages, resolve, reasons, options_for
 import progress
 
 # Menu sections, from each module's `category`; others follow alphabetically.
@@ -58,7 +59,7 @@ class ModuleTree(Scrollable):
             if key in self.items:
                 self.features[key] = set(names).intersection(self.items[key]["options"])
         # Each module's own packages, with the distro's names and whether they're new here.
-        self.packages = {k: module_packages(self.items[k]) for k in self.available}
+        self.packages = {k: module_packages(self.items[k], self.variant_packages(k)) for k in self.available}
         uses = Counter(common for rows in self.packages.values() for common in {row[0] for row in rows})
         self.users = {common: sorted(k for k, rows in self.packages.items() if common in {r[0] for r in rows})
                       for common, n in uses.items() if n > 1}
@@ -141,6 +142,14 @@ class ModuleTree(Scrollable):
             focus = focus[:-1]
         self.cursor = indices.get(focus, min(self.cursor, len(self.rows) - 1))
         self.keys = list(range(len(self.rows)))
+
+    def variant_packages(self, key):
+        """Packages this variant adds to the module (its variant.toml), so the tree shows what gets installed."""
+        path = ROOT / "modules" / key / "variants" / self.variant / "variant.toml"
+        if not path.is_file():
+            return []
+        with path.open("rb") as stream:
+            return tomllib.load(stream).get("packages", [])
 
     def sections(self):
         """Top-level modules by section, sorted by name; modules something else requires sit under it."""
