@@ -61,6 +61,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Variants: `desktop`, `laptop`, `generic`
 - Packages: `hyprland`, `hyprpolkitagent`, `xdg-desktop-portal-hyprland`, `xorg-xwayland`, `swaybg`
 - Required packages: `hyprland`
+- On `laptop` also: packages `brightnessctl`, `sof-firmware`
 
 | Option | Default | Variants | Adds packages and modules |
 | --- | --- | --- | --- |
@@ -111,6 +112,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Packages: `sway`, `swaybg`, `xdg-desktop-portal-wlr`, `xorg-xwayland`
 - Required packages: `sway`
 - Stands in for: `hyprland` where that can't be installed
+- On `laptop` also: packages `brightnessctl`, `sof-firmware`
 
 | Option | Default | Variants | Adds packages and modules |
 | --- | --- | --- | --- |
@@ -224,6 +226,9 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 
 - Packages: `neovim`, `git`, `ripgrep`
 - Required packages: `neovim`
+- On `desktop` also: packages `tree-sitter-cli`, `imagemagick`, `mermaid-cli`
+- On `generic` also: packages `tree-sitter-cli`, `imagemagick`, `mermaid-cli`
+- On `laptop` also: packages `tree-sitter-cli`, `imagemagick`, `mermaid-cli`
 
 | Option | Default | Variants | Adds packages and modules |
 | --- | --- | --- | --- |

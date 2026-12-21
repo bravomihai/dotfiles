@@ -21,7 +21,7 @@ def value(raw):
     return f"`{json.dumps(raw, separators=(', ', ': '))}`"
 
 
-def section(key, spec, variant_values):
+def section(key, spec, variant_specs):
     lines = [f"### {spec['name']} (`{key}`)", ""]
     facts = [(label, code(spec[field])) for label, field in
              (("Variants", "variants"), ("CPU", "arch"), ("Package managers", "backends")) if field in spec]
@@ -40,6 +40,12 @@ def section(key, spec, variant_values):
         facts.append(("Stands in for", code(spec["instead_of"]) + " where that can't be installed"))
     if spec.get("opt_in"):
         facts.append(("Opt-in", "never ticked by default or by select-all"))
+    for variant, extra in variant_specs.items():
+        added = [f"{label} {code(extra[field])}" for label, field in
+                 (("packages", "packages"), ("dependencies", "dependencies"), ("services", "services"),
+                  ("user services", "user_services"), ("groups", "groups")) if extra.get(field)]
+        if added:
+            facts.append((f"On `{variant}` also", "; ".join(added)))
     lines += [f"- {label}: {text}" for label, text in facts]
     options = spec.get("options", {})
     if options:
@@ -54,7 +60,8 @@ def section(key, spec, variant_values):
     if settings:
         lines += ["", "| Setting | Default | Delivery | Variant values |", "| --- | --- | --- | --- |"]
         for name, setting in settings.items():
-            per_variant = "; ".join(f"{v}: {value(vals[name])}" for v, vals in variant_values.items() if name in vals)
+            per_variant = "; ".join(f"{v}: {value(extra['settings'][name])}" for v, extra in variant_specs.items()
+                                    if name in extra.get("settings", {}))
             lines.append(f"| `{name}` | {value(setting['default'])} | {setting['delivery']} | {per_variant or '–'} |")
     return lines + [""]
 
@@ -63,7 +70,7 @@ def render(root=ROOT):
     modules = {}
     for path in sorted((root / "modules").glob("*/module.toml")):
         spec = tomllib.loads(path.read_text())
-        variants = {p.parent.name: tomllib.loads(p.read_text()).get("settings", {})
+        variants = {p.parent.name: tomllib.loads(p.read_text())
                     for p in sorted(path.parent.glob("variants/*/variant.toml"))}
         modules[path.parent.name] = (spec, variants)
     rank = {c: i for i, c in enumerate(ORDER)}
