@@ -76,6 +76,30 @@ def verify(rev):
     return proc.returncode == 0
 
 
+def seen(config):
+    """Where this machine remembers the newest remote commit it had, for rewritten()."""
+    return f"refs/dotfiles-sync/{config['remote']}/{config['branch']}"
+
+
+def contains(rev, older):
+    return git("merge-base", "--is-ancestor", older, rev, check=False).returncode == 0
+
+
+def rewritten(config, upstream):
+    """The commit this machine got from the remote branch that is no longer part of it, or None.
+
+    A branch only ever grows. When it lost a commit, someone rewrote it, and "not behind" doesn't mean up to
+    date. Once this checkout has been moved off the lost commit by hand, there is nothing left to report."""
+    last = git("rev-parse", "--verify", "--quiet", seen(config) + "^{commit}", check=False).stdout.strip()
+    if not last or contains(upstream, last) or not contains("HEAD", last):
+        return None
+    return last
+
+
+def remember(config, rev):
+    git("update-ref", seen(config), rev)
+
+
 def sync():
     config = settings()
     if not config["enabled"]:
@@ -88,11 +112,24 @@ def sync():
     if branch != config["branch"]:
         notify("dotfiles sync skipped", f"checkout is on {branch or 'a detached HEAD'}, auto-sync follows {config['branch']}")
         return 1
-    git("fetch", "--quiet", config["remote"], config["branch"])
+    # First run with this check: start from what the last fetch saw, if this machine has it.
+    if git("rev-parse", "--verify", "--quiet", seen(config), check=False).returncode:
+        tracking = f"refs/remotes/{config['remote']}/{config['branch']}"
+        if git("rev-parse", "--verify", "--quiet", tracking, check=False).returncode == 0 and contains("HEAD", tracking):
+            remember(config, tracking)
+    # The full name: a plain "main" would also match a tag called main, and Git prefers the tag.
+    git("fetch", "--quiet", "--no-tags", config["remote"], f"refs/heads/{config['branch']}")
     upstream = git("rev-parse", "FETCH_HEAD").stdout.strip()
+    if lost := rewritten(config, upstream):
+        notify("dotfiles sync stopped", f"{config['remote']}/{config['branch']} was rewritten: it no longer contains "
+               f"{lost[:12]}, which this machine got from it. Nothing was changed. If that wasn't you, someone else can "
+               f"push to it. If it was, check the new history, then move this checkout to it by hand.")
+        return 1
     marker = REPO / git("rev-parse", "--git-path", "dotfiles-sync-pending").stdout.strip()
     counts = git("rev-list", "--left-right", "--count", f"HEAD...{upstream}").stdout.split()
     ahead, behind = map(int, counts)
+    if not behind:
+        remember(config, upstream)
     dirty = bool(git("status", "--porcelain").stdout.strip())
     retry = marker.is_file() and marker.read_text().strip() == git("rev-parse", "HEAD").stdout.strip()
     if retry and not behind:
@@ -115,6 +152,7 @@ def sync():
         # Record the verified commit before moving HEAD. Only retry that exact revision.
         marker.write_text(upstream + "\n")
         git("merge", "--ff-only", "--quiet", upstream)
+        remember(config, upstream)
     applied = subprocess.run([str(REPO / "install.sh"), "--sync", "--json"], input="",
                              capture_output=True, text=True, env={**os.environ, "DOTFILES_AUTO_SYNC": "1"})
     if applied.returncode:

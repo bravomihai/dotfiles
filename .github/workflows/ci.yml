@@ -54,7 +54,7 @@ jobs:
           fetch-depth: 0
       - name: Fast-forward stable to this commit
         run: |
-          if git fetch --quiet origin stable; then
+          if git fetch --quiet origin refs/heads/stable; then
             if git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
               echo "stable already contains $GITHUB_SHA"; exit 0
             fi

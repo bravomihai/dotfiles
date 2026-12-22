@@ -19,6 +19,7 @@ flowchart LR
 - It follows `remote` and `branch` from `[autosync]` in `~/.config/dotfiles/config.toml` ([configuration.md](configuration.md#machine-config)). A checkout on another branch is skipped.
 - A dirty tree or local commits mean skip and notify. It never stashes, resets or overwrites your work.
 - Sync applies user files only ([install.md](install.md#sync-after-pulling)) and never runs sudo. Package, `/etc`, service and group work is reported as pending; run `./install.sh` to apply it.
+- If the remote branch no longer contains a commit this machine got from it, someone rewrote its history (a force push). Sync then stops and notifies you on every run, instead of saying "up to date", until the branch has that commit again or you move the checkout by hand.
 - If a sync fails or its report is invalid, it checks the signature of the same commit again and retries it on the next clean run.
 - Notifications go to the desktop (`notify-send`) and, if `notify` holds an ntfy topic URL, to your phone.
 
@@ -52,6 +53,25 @@ Get the key with `cat ~/.ssh/id_ed25519.pub` on the machine you commit from, or 
 The timer runs even if the signer list is empty. If the file is missing or contains only comments, each scheduled attempt reports the problem and fails before fetching. Adding a key takes effect on the next run without reinstalling or restarting the timer. Removing the last key blocks updates again.
 
 This is why upstream changes must be merged locally with `git merge -S` and others' commits re-signed with `git cherry-pick -S` ([forking.md](forking.md#taking-upstream-changes)).
+
+The signature proves who made a commit, not that it is the newest one. Whoever can push to your repository can't make a machine run their code, but can hold updates back, or offer any later commit you signed before CI has passed. Protect the branches against that:
+
+## Protecting the branches
+
+On GitHub, open Settings → Rules → Rulesets and create three rulesets. Set each to **Active** and leave the bypass list empty: a bypass for yourself is a bypass for whoever has your account's token.
+
+| Ruleset | Target | Tick | Leave off |
+| --- | --- | --- | --- |
+| Branches | branches `main` and `stable` | Restrict deletions, Block force pushes, Require signed commits | Require a pull request, Restrict updates |
+| Tested only | branch `stable` | Require status checks to pass, with the four CI jobs `archlinux:latest`, `fedora:latest`, `debian:stable` and `debian:stable (arm64)`, each with **GitHub Actions** as its source | Require branches to be up to date |
+| No lookalike tags | tags `main` and `stable` | Restrict creations | |
+
+- Don't require status checks on `main`: you push to it directly, before CI has seen the commit.
+- `stable` should still move by itself, because CI only pushes a commit whose four checks have passed. If the `stable` job is refused after you add the second ruleset, turn that one off and keep the others.
+- To rewrite `main` on purpose, disable the first ruleset for a moment.
+- These rules stop whoever can only push, such as someone with your SSH key. Your account, or a token with admin rights like the `repo` scope of `gh auth login`, can remove them. Use two-factor authentication and keep such tokens few.
+
+GitHub describes each rule in [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
 ## Checking it
 

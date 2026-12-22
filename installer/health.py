@@ -190,6 +190,10 @@ def automation(report, home):
     if marker and (ROOT / marker).is_file():
         report.add("automation.retry", "warn", "An interrupted sync left a pending update.",
                    "Review journalctl --user -u dotfiles-sync.service before the next retry.")
+    upstream = git("rev-parse", "--verify", f"refs/remotes/{config['remote']}/{config['branch']}")
+    if upstream and (lost := autosync.rewritten(config, upstream)):
+        report.add("automation.history", "fail", f"The remote branch was rewritten and lost {lost[:12]}.",
+                   "Check who pushed it before you move this checkout to the new history by hand.")
     counts = git("rev-list", "--left-right", "--count", f"HEAD...refs/remotes/{config['remote']}/{config['branch']}")
     if counts is None:
         report.add("automation.upstream", "warn", "No readable upstream.", "Check git branch -vv.")

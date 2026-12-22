@@ -268,6 +268,70 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.run_sync()[0], 0)
         self.assertEqual((self.machine / "file").read_text(), "on other")
 
+    def test_a_tag_named_like_the_branch_hides_nothing(self):
+        self.git("tag", "main")
+        self.git("push", "-q", "origin", "refs/tags/main")
+        self.commit_to("refs/heads/main", "second")
+        status, note = self.run_sync()
+        self.assertEqual(status, 0, note)
+        self.assertEqual((self.machine / "file").read_text(), "second")
+        self.assertEqual(self.git("tag", cwd=self.machine).stdout, "")
+
+    def force_push(self, rev):
+        self.git("push", "-qf", "origin", f"{rev}:refs/heads/main")
+
+    def test_a_rewound_branch_is_reported_until_it_is_whole_again(self):
+        self.commit("good", "second")
+        self.assertEqual(self.run_sync()[0], 0)
+        tip = self.git("rev-parse", "HEAD").stdout.strip()
+        self.force_push("HEAD~1")
+        for _ in range(2):
+            status, note = self.run_sync()
+            self.assertEqual(status, 1)
+            self.assertIn("rewritten", note[1])
+            self.assertIn(tip[:12], note[1])
+        self.assertEqual((self.machine / "file").read_text(), "second")
+        self.force_push(tip)
+        self.assertEqual(self.run_sync(), (0, None))
+
+    def test_the_first_run_already_notices_a_rewind(self):
+        self.commit("good", "second")
+        self.git("pull", "-q", cwd=self.machine)
+        self.force_push("HEAD~1")
+        self.assertIn("rewritten", self.run_sync()[1][1])
+
+    def test_a_replaced_history_is_reported_until_accepted_by_hand(self):
+        self.commit("good", "second")
+        self.assertEqual(self.run_sync()[0], 0)
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.commit_to("side", "other")
+        self.force_push("HEAD")
+        self.assertIn("rewritten", self.run_sync()[1][1])
+        self.assertEqual((self.machine / "file").read_text(), "second")
+        self.git("reset", "-q", "--hard", "origin/main", cwd=self.machine)
+        self.git("commit", "-q", "--allow-empty", "-m", "own work on the new history", cwd=self.machine)
+        self.assertEqual(self.run_sync(), (0, None))
+        self.git("reset", "-q", "--hard", "HEAD~1", cwd=self.machine)
+        self.commit("good", "third")
+        self.assertEqual(self.run_sync()[0], 0)
+        self.assertEqual((self.machine / "file").read_text(), "third")
+
+    def test_taking_back_a_refused_update_is_no_rewrite(self):
+        self.commit("evil", "sneaky")
+        self.assertIn("not signed", self.run_sync()[1][1])
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.commit_to("side", "real")
+        self.force_push("HEAD")
+        self.assertEqual(self.run_sync()[0], 0)
+        self.assertEqual((self.machine / "file").read_text(), "real")
+
+    def test_unpushed_work_is_not_a_rewrite(self):
+        self.assertEqual(self.run_sync(), (0, None))
+        self.git("commit", "-q", "--allow-empty", "-m", "local", cwd=self.machine)
+        self.assertEqual(self.run_sync(), (0, None))
+        self.commit("good", "second")
+        self.assertIn("unpushed", self.run_sync()[1][1])
+
     def test_dirty_tree_is_skipped(self):
         self.commit("good", "second")
         (self.machine / "file").write_text("local edit")
