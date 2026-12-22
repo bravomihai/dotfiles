@@ -33,6 +33,12 @@ class ServerPlanTests(unittest.TestCase):
         self.assertFalse(plan.packages & {"docker", "docker-compose", "pyright", "npm", "clang",
                                           "tree-sitter-cli", "imagemagick", "mermaid-cli", "arduino-cli"})
 
+    def test_raspberry_pi_packages_update_by_themselves(self):
+        plan = resolve(catalog(), ["unattended-upgrades"], "server")
+        text = plan.system[Path("etc/apt/apt.conf.d/52raspberrypi-upgrades")].read_text()
+        # As in "apt-cache policy" on the Pi: o=Raspberry Pi Foundation,n=trixie,c=main. Beta packages stay out.
+        self.assertIn('"origin=Raspberry Pi Foundation,codename=${distro_codename},component=main";', text)
+
     def test_graphical_profiles_include_docker_and_full_editor(self):
         for name, variant in (("blackpearl", "desktop"), ("silentmary", "laptop")):
             spec = read(ROOT / f"profiles/{name}.toml", {"variant", "modules", "settings"})

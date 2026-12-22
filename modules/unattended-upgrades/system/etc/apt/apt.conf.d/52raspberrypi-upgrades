@@ -1,0 +1,6 @@
+// Managed by ~/dotfiles (unattended-upgrades).
+// Raspberry Pi OS gets its kernel, firmware, libc and Wi-Fi packages from this archive. Debian's list leaves
+// it out, so they would never update by themselves. Added to that list; has no effect on other machines.
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Raspberry Pi Foundation,codename=${distro_codename},component=main";
+};
