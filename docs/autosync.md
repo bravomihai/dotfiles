@@ -19,7 +19,7 @@ flowchart LR
 - It follows `remote` and `branch` from `[autosync]` in `~/.config/dotfiles/config.toml` ([configuration.md](configuration.md#machine-config)). A checkout on another branch is skipped.
 - A dirty tree or local commits mean skip and notify. It never stashes, resets or overwrites your work.
 - Sync applies user files only ([install.md](install.md#sync-after-pulling)) and never runs sudo. Package, `/etc`, service and group work is reported as pending; run `./install.sh` to apply it.
-- If a sync fails or its report is invalid, it retries the same commit on the next clean run.
+- If a sync fails or its report is invalid, it checks the signature of the same commit again and retries it on the next clean run.
 - Notifications go to the desktop (`notify-send`) and, if `notify` holds an ntfy topic URL, to your phone.
 
 On a headless machine, run `sudo loginctl enable-linger $USER` once so the timer runs without a login. Set `enabled = false` under `[autosync]` in `config.toml` to pause updates. An existing timer can still wake the service, which then exits quietly.

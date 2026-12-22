@@ -99,6 +99,10 @@ def sync():
         if dirty or ahead:
             notify("dotfiles sync skipped", "pending retry requires a clean checkout at the upstream tip")
             return 1
+        # The marker only says where the last run stopped. The key may have been removed since.
+        if not verify("HEAD"):
+            notify("dotfiles sync skipped", "the update to retry is not signed by an allowed key")
+            return 1
         reason = "retry after interrupted sync"
     else:
         action, reason = decide(behind, ahead, dirty, behind and not dirty and not ahead and verify(upstream))

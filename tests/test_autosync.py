@@ -141,6 +141,37 @@ class SyncTests(unittest.TestCase):
         self.assertIn("not signed", note[1])
         self.assertEqual((self.machine / "file").read_text(), "init")
 
+    def test_retry_checks_the_signature_again(self):
+        """Pulled while its key was trusted, failed to apply, and then the key was removed."""
+        script = (self.author / "install.sh").read_text()
+        (self.author / "install.sh").write_text(script.replace("#!/bin/sh\n", "#!/bin/sh\n[ -e \"$HOME/fail\" ] && exit 1\n"))
+        (self.tmp / "fail").touch()
+        self.commit("good", "retry")
+        self.assertEqual(self.run_sync()[0], 1)
+        marker = self.machine / ".git/dotfiles-sync-pending"
+        self.assertTrue(marker.is_file())
+        (self.tmp / "fail").unlink()
+        trusted = self.signers.read_text()
+        other = " ".join((self.tmp / "evil.pub").read_text().split()[:2])
+        self.signers.write_text(signers.HEADER + signers.line(other))
+        status, note = self.run_sync()
+        self.assertEqual(status, 1)
+        self.assertIn("not signed", note[1])
+        self.assertFalse((self.machine / ".runs").exists())
+        # With the key back, the same retry goes through.
+        self.signers.write_text(trusted)
+        self.assertEqual(self.run_sync()[0], 0)
+        self.assertEqual((self.machine / ".runs").read_text().split(), ["--sync", "--json"])
+        self.assertFalse(marker.exists())
+
+    def test_retry_ignores_a_marker_for_an_unsigned_commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "unsigned", cwd=self.machine)
+        self.git("push", "-q", "origin", "HEAD:main", cwd=self.machine)
+        head = self.git("rev-parse", "HEAD", cwd=self.machine).stdout
+        (self.machine / ".git/dotfiles-sync-pending").write_text(head)
+        self.assertEqual(self.run_sync()[0], 1)
+        self.assertFalse((self.machine / ".runs").exists())
+
     def keyring(self, *tools):
         """A GnuPG home of its own that can never open a dialog on the desktop."""
         if missing := [tool for tool in ("gpgconf", *tools) if not shutil.which(tool)]:
