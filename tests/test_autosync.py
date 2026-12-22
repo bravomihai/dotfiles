@@ -1,4 +1,5 @@
 """Auto-sync decisions and signature checks, against throwaway git repos and keys."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -139,6 +140,58 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("not signed", note[1])
         self.assertEqual((self.machine / "file").read_text(), "init")
+
+    def keyring(self, *tools):
+        """A GnuPG home of its own that can never open a dialog on the desktop."""
+        if missing := [tool for tool in ("gpgconf", *tools) if not shutil.which(tool)]:
+            self.skipTest(f"{', '.join(missing)} needed")
+        folder = tempfile.TemporaryDirectory(prefix="gpg-")
+        self.addCleanup(folder.cleanup)
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+        self.enterContext(patch.dict(os.environ, {**env, "GNUPGHOME": folder.name}, clear=True))
+        self.addCleanup(subprocess.run, ["gpgconf", "--homedir", folder.name, "--kill", "all"])
+        (Path(folder.name) / "gpg-agent.conf").write_text("pinentry-program /bin/false\nno-allow-mark-trusted\n")
+        return Path(folder.name)
+
+    def refused(self):
+        # Plain Git accepts the commit, so only our own check can turn it down.
+        self.git("verify-commit", "HEAD")
+        self.git("push", "-q", "origin", "HEAD:main")
+        status, note = self.run_sync()
+        self.assertEqual(status, 1)
+        self.assertIn("not signed", note[1])
+        self.assertEqual((self.machine / "file").read_text(), "init")
+        self.assertFalse((self.machine / ".runs").exists())
+
+    def test_a_gpg_key_in_the_keyring_is_not_a_trusted_signer(self):
+        self.keyring("gpg")
+        subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key",
+                        "lab@example.invalid", "ed25519", "sign", "never"], check=True, capture_output=True)
+        (self.author / "file").write_text("gpg")
+        self.git("-c", "user.signingkey=lab@example.invalid", "commit", "-qa", "-S", "-m", "gpg")
+        self.refused()
+
+    def test_a_trusted_certificate_is_not_a_trusted_signer(self):
+        keyring = self.keyring("gpgsm", "openssl")
+        cert, key = self.tmp / "cert.pem", self.tmp / "cert.key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
+                        "-subj", "/CN=Lab"], check=True, capture_output=True)
+        fingerprint = subprocess.run(["openssl", "x509", "-in", cert, "-noout", "-fingerprint", "-sha1"], check=True,
+                                capture_output=True, text=True).stdout
+        # What answering yes to the trust dialog would have written.
+        (keyring / "trustlist.txt").write_text(fingerprint.strip().split("=")[1].replace(":", "") + " S relax\n")
+        (self.author / "file").write_text("x509")
+        self.git("commit", "-qam", "x509")
+        commit = subprocess.run(["git", "cat-file", "commit", "HEAD"], cwd=self.author, check=True, capture_output=True).stdout
+        signature = subprocess.run(["openssl", "cms", "-sign", "-binary", "-md", "sha256", "-signer", cert, "-inkey", key,
+                                    "-outform", "DER"], input=commit, check=True, capture_output=True).stdout
+        body = base64.encodebytes(signature).decode().replace("\n", "\n ")
+        head, message = commit.split(b"\n\n", 1)
+        signed = head + f"\ngpgsig -----BEGIN SIGNED MESSAGE-----\n {body}-----END SIGNED MESSAGE-----\n\n".encode() + message
+        rev = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], input=signed, cwd=self.author,
+                             check=True, capture_output=True).stdout.decode().strip()
+        self.git("reset", "-q", "--soft", rev)
+        self.refused()
 
     def test_a_committed_signer_list_is_ignored(self):
         pub = (self.tmp / "evil.pub").read_text().split()

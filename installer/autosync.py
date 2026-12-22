@@ -20,6 +20,10 @@ import signers
 import sync_report
 
 REPO = ROOT
+# Git picks the verifier from the signature, not from gpg.format. Without this, any key in the user's GnuPG
+# keyring could sign an update, and a stranger's certificate could ask to be trusted on the desktop.
+SSH_ONLY = ("-c", "gpg.format=ssh", "-c", "gpg.program=false", "-c", "gpg.openpgp.program=false",
+            "-c", "gpg.x509.program=false")
 
 
 def git(*args, check=True):
@@ -67,7 +71,7 @@ def verify(rev):
     trusted = signers.path()
     if not signers.trusted(trusted):
         return False
-    proc = git("-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={trusted}",
+    proc = git(*SSH_ONLY, "-c", f"gpg.ssh.allowedSignersFile={trusted}",
                "verify-commit", rev, check=False)
     return proc.returncode == 0
 
