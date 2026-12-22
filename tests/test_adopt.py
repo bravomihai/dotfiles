@@ -65,6 +65,34 @@ class AdoptTests(unittest.TestCase):
                     adopt.adopt(self.home, Path(".config/app"), self.root)
                 self.assertFalse((self.root / "modules/app").exists())
 
+    def test_lines_that_hold_a_secret(self):
+        for line in ("password = hunter2", "pass = hunter2", "pass=correct-horse", 'password: "correct horse"', "passwd: hunter2",
+                     "token: abc123def456", "token = abcdefghijklmnopqrst", '  "password": "hunter2",', "imap_pass = 'hunter2'",
+                     "export DB_PASSWORD=hunter2", "set imap_pass=hunter2", "psk=correcthorse", "<password>hunter2</password>",
+                     "#password = hunter2", "password hunter2", "machine x.org login me password hunter2",
+                     "url = https://me:hunter2@example.org/x", "redis://:hunter2@localhost", "client_secret: 'abcd1234efgh'",
+                     "api_key = abcd1234", "auth_token=abcd1234efgh", "--password=hunter2", "secret_key => 'hunter22'",
+                     "github_pat_" + "a" * 30):
+            with self.subTest(line):
+                self.assertEqual(adopt.secret_line(f"a = 1\n{line}\n".encode()), 2)
+
+    def test_ordinary_lines_are_left_alone(self):
+        for line in ("password =", "password = $PASSWORD", 'password = "${MAIL_PASSWORD}"', "password = {{ vault }}",
+                     "password_command = pass show mail", "passwordeval gpg -d ~/.pass.gpg", "password-store=basic",
+                     'pass = os.getenv("MAIL_PASS")', "password = config.password", "password = /run/secrets/mail",
+                     "pass = true", "token: comment", '"token": "keyword.operator"', "max_tokens = 4096", "tokens: 100000",
+                     "# Password: ask the user every time", "-- token: stored in the keyring by the app",
+                     "input.password:hover {", "bypass = something", "compass: northwest", "PasswordAuthentication no",
+                     "auth required pam_unix.so", "password required pam_unix.so", "placeholder = <i>Password...</i>",
+                     "url = https://example.org:8080/a@b", "url = https://$USER:$TOKEN@example.org", "secret = none",
+                     "bind = SUPER, P, pass, class:^(discord)$", "keybind = ctrl+p=toggle", '"password": "Password"',
+                     "HostKeyAlgorithms sk-ssh-ed25519-cert-v01@openssh.com"):
+            with self.subTest(line):
+                self.assertIsNone(adopt.secret_line(line.encode()))
+
+    def test_a_secret_deep_in_a_minified_file(self):
+        self.assertEqual(adopt.secret_line(b'{"a":1,' * 5000 + b'"password":"hunter2"}'), 1)
+
     def test_refuses_ignored_and_symlinked(self):
         self.write(".ssh/config", "Host x\n")
         self.assertIn(".ssh is in ignore.toml", adopt.refusals(self.home, Path(".ssh"), catalog(self.root), self.root))

@@ -14,8 +14,21 @@ from catalog import NAME, ROOT, catalog, files
 SECRET_NAMES = ("*token*", "*credential*", "*secret*", "*password*", "*.key", "*.pem", "*.p12",
                 "auth*.json", "id_rsa*", "id_ed25519*", "id_ecdsa*", ".netrc", "*.kdbx")
 SECRET_CONTENT = re.compile(
-    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}"
-    rb"|\bAKIA[0-9A-Z]{16}\b|\bsk-[A-Za-z0-9_-]{20,}|(?i:(api[_-]?key|access[_-]?token|client[_-]?secret)\s*[=:]\s*\S{8,})")
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}"
+    r"|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bsk-(?!ssh-|ecdsa-)[A-Za-z0-9_-]{20,}")
+# name = value, "name": "value", name: value, <name>value</name>. The name may have a prefix (imap_pass,
+# DB_PASSWORD) but no suffix: password_command or tokens = 4096 are ordinary settings.
+ASSIGNED = re.compile(
+    r"(?i)(?<![a-z0-9])(?:[a-z0-9]+[_.-]){0,6}(?P<name>pass(?:word|wd|phrase)?|pwd|psk|secret|token|(?:api|access|secret|private)[_-]?key"
+    r"|(?:access|auth|api|refresh|bearer)[_-]?token|client[_-]?secret|authtoken)"
+    r"(?:[\"']?\]?\s*(?:=>|:=|[=:])\s*|>)(?P<value>\"[^\"]*\"|'[^']*'|[^\s,;<]+)(?P<rest>.*)")
+# msmtp and netrc write "password VALUE" with nothing in between.
+SPACED = re.compile(r"(?i)^\s*(?:(?:machine|login|user)\s+\S+\s+)*(?P<name>pass(?:word|wd|phrase)?)\s+(?P<value>\"[^\"]*\"|\S+)(?P<rest>)\s*$")
+IN_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{0,20}://[^/\s:@\"']*:(?P<value>[^/\s@\"']+)@")
+# Settings and placeholders that stand where a password could.
+ORDINARY = frozenset("""true false yes no on off none null nil undefined function required optional prompt ask through
+    hover focus active checked disabled enabled default string comment keyword password passwd passphrase pass secret
+    token changeme example user username auto never always""".split())
 MAX_FILES, MAX_BYTES = 200, 1 << 20
 
 
@@ -72,6 +85,50 @@ def module_name(rel):
     return name
 
 
+def ordinary(value, name=""):
+    """Whether a value only says where the secret comes from, or is no secret at all."""
+    bare = value.strip("\"'")
+    if len(bare) < 4 or bare.lower().rstrip(".:!?") in ORDINARY or re.fullmatch(r"[*x.•_-]+", bare, re.I):
+        return True
+    # $VAR, ${VAR}, %(var)s, {{ var }}, <your password>, `command`, !command, a path, or a list or block.
+    if re.match(r"\$|%[({]|[{(\[<`!]|~?/|@", bare):
+        return True
+    # Code that reads it: getenv("X"), config.password, "Password: " + input
+    if value == bare and re.match(r"[A-Za-z_][\w.:]*(\(|\[|\.[A-Za-z_]\w*$)", bare):
+        return True
+    # "token" also names pieces of syntax, like keyword.operator. A real one is long or has digits in it.
+    if name.lower().endswith("token") or name.lower() == "secret":
+        return not (len(bare) >= 16 or len(bare) >= 8 and re.search(r"\d", bare)) or " " in bare \
+            or re.fullmatch(r"[a-z]+([.-][a-z]+)+", bare) is not None
+    return False
+
+
+def holds_secret(line):
+    if SECRET_CONTENT.search(line) or any(not ordinary(found["value"]) for found in IN_URL.finditer(line)):
+        return True
+    comment = re.match(r"\s*(#|;|//|--|/?\*|\")", line)
+    for pattern in (ASSIGNED, SPACED):
+        for found in pattern.finditer(line):
+            prose = comment and not found["value"].startswith(("'", '"')) and found["rest"].strip()
+            # input:hover { is CSS.
+            if not prose and not line.rstrip().endswith("{") and not ordinary(found["value"], found["name"]):
+                return True
+    return False
+
+
+def pieces(line, size=1000, overlap=200):
+    """A minified file can be one huge line. Searching it in overlapping pieces keeps that fast."""
+    return [line] if len(line) <= size else [line[i:i + size] for i in range(0, len(line), size - overlap)]
+
+
+def secret_line(data):
+    """The number of the first line that looks like it holds a secret, or None."""
+    for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+        if any(holds_secret(piece) for piece in pieces(line)):
+            return number
+    return None
+
+
 def refusals(home, rel, items, root=ROOT):
     """Every reason not to adopt. Any reason is a hard stop."""
     reasons = []
@@ -94,8 +151,8 @@ def refusals(home, rel, items, root=ROOT):
         size = path.stat().st_size
         if size > MAX_BYTES:
             reasons.append(f"{sub} is {size} bytes")
-        elif SECRET_CONTENT.search(path.read_bytes()):
-            reasons.append(f"{sub} contains what looks like key material")
+        elif number := secret_line(path.read_bytes()):
+            reasons.append(f"{sub}:{number} looks like it holds a password or key")
     return reasons
 
 
