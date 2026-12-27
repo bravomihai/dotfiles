@@ -3,6 +3,8 @@ category = "System"
 arch = ["x86_64"]
 packages = ["openrgb", "i2c-tools"]
 core = ["openrgb"]
+# Runs again after boot for USB controllers the initramfs run was too early for.
+services = ["openrgb-late.service"]
 variants = ["desktop"]
 # System file changes rebuild the initramfs (after confirmation). Per-tool hooks live in initramfs/<tool>/.
 initramfs = true

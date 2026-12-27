@@ -11,6 +11,7 @@ import initramfs
 from catalog import catalog, resolve
 
 HOOKS = ROOT / "modules/openrgb/initramfs"
+UNITS = {Path("etc/systemd/system", name) for name in ("openrgb-early.service", "openrgb-late.service")}
 
 
 class AdapterTests(unittest.TestCase):
@@ -32,14 +33,13 @@ class AdapterTests(unittest.TestCase):
             with self.subTest(tool.name):
                 plan = resolve(items, ["openrgb"], "desktop", machine="x86_64")
                 feeding = initramfs.add_files(plan, items, tool, ROOT)
-                hooks = {p for p in plan.system if str(p) != "etc/systemd/system/openrgb-early.service"}
+                hooks = set(plan.system) - UNITS
                 self.assertTrue(hooks)
                 for path in hooks:
                     self.assertTrue((HOOKS / tool.name / path).is_file(), path)
                 self.assertEqual(feeding, set(plan.system))
         plan = resolve(items, ["openrgb"], "desktop", machine="x86_64")
-        self.assertEqual(initramfs.add_files(plan, items, None, ROOT),
-                         {Path("etc/systemd/system/openrgb-early.service")})
+        self.assertEqual(initramfs.add_files(plan, items, None, ROOT), UNITS)
 
     def test_modules_without_flag_feed_nothing(self):
         items = catalog()
@@ -97,6 +97,15 @@ class EarlyRgbProfileTests(unittest.TestCase):
                 self.assertIn("profiles/early-rgb.json", text, path)
                 # Fedora's OpenRGB 1.0 release candidate only reads the binary format.
                 self.assertIn("/etc/openrgb/early-rgb.orp", text, path)
+
+    def test_late_service_reapplies_the_same_profile_after_boot(self):
+        plan = resolve(catalog(), ["openrgb"], "desktop", machine="x86_64")
+        self.assertIn("openrgb-late.service", plan.services)
+        unit = plan.system[Path("etc/systemd/system/openrgb-late.service")].read_text()
+        self.assertIn("--config /etc/openrgb --profile early-rgb\n", unit)
+        # --gui would keep it running, and oneshot would delay the login by the whole detection.
+        self.assertNotIn("--gui", unit)
+        self.assertIn("Type=exec\nRemainAfterExit=yes\n", unit)
 
     def test_profile_is_seeded_not_managed(self):
         import json

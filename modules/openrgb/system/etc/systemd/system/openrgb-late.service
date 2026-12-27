@@ -1,0 +1,17 @@
+[Unit]
+Description=Reapply the OpenRGB profile once every controller is up
+# OpenRGB lists USB devices once, when it starts. A USB controller that appears
+# after openrgb-early.service has started stays dark until this second run.
+After=systemd-modules-load.service
+ConditionPathExists=|/etc/openrgb/profiles/early-rgb.json
+ConditionPathExists=|/etc/openrgb/early-rgb.orp
+
+[Service]
+# Not oneshot: detection takes over 10 seconds and must not hold up the boot.
+Type=exec
+RemainAfterExit=yes
+Environment=QT_QPA_PLATFORM=offscreen
+ExecStart=/usr/bin/openrgb --config /etc/openrgb --profile early-rgb
+
+[Install]
+WantedBy=multi-user.target

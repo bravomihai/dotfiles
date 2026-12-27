@@ -285,6 +285,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - CPU: `x86_64`
 - Packages: `openrgb`, `i2c-tools`
 - Required packages: `openrgb`
+- Services: `openrgb-late.service`
 - Initramfs: rebuilt when its system files change
 
 ### Weekly package cache cleanup (`paccache`)
