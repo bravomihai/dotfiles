@@ -1,0 +1,13 @@
+name = "Clipboard history (cliphist)"
+category = "Desktop"
+variants = ["desktop", "laptop", "generic"]
+packages = ["cliphist", "wl-clipboard", "gtk-layer-shell", "python-gobject"]
+core = ["cliphist", "wl-clipboard", "gtk-layer-shell", "python-gobject"]
+# The picker, which also pastes. The compositor's "Clipboard history" option starts the watcher and binds Super+V.
+
+[package_names.debian]
+gtk-layer-shell = "gir1.2-gtklayershell-0.1"
+python-gobject = "python3-gi"
+
+[package_names.fedora]
+python-gobject = "python3-gobject"

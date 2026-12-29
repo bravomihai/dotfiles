@@ -135,13 +135,19 @@ The early service loads the profile `early-rgb`. A fresh install creates an empt
 
 `openrgb-late.service` loads the same profile again after boot. OpenRGB looks for USB devices only once, and some motherboard controllers appear after the early run has started; without the second run they stay dark while the RAM lights up.
 
+## Clipboard history
+
+Hyprland and Sway record what you copy with `cliphist` (their "Clipboard history" option, on by default). Super+V opens the last 750 entries in a small GTK list (`cliphist-menu`), because Rofi gives every row the same height. Pictures appear as miniatures; type "image" to list only those. A click or Enter pastes the entry into the window you were typing in (Ctrl+V, or Ctrl+Shift+V in a terminal) and leaves it on the clipboard. Esc, Super+V or a click next to the list closes it. The terminals it knows are listed in `~/.local/bin/cliphist-pick`.
+
+The history is an unencrypted file, `~/.cache/cliphist/db`. Password managers can mark a copy as sensitive, and cliphist skips those. Not every program does, browser extensions in particular, so a password copied from one can stay in the history. `cliphist wipe` empties it.
+
 ## Sway
 
 Where Hyprland can't be installed (Debian and Fedora ship no package), a profile that asks for Hyprland gets the `sway` module instead, because Sway declares `instead_of = ["hyprland"]`. Where Hyprland exists it stays the default, and Sway is just another module you can tick.
 
 Start it from a text console with `sway-session` (in `~/.local/bin`), not plain `sway`. It sets the Wayland session variables and loads `~/.config/environment.d`, where the Qt module keeps its theme setting.
 
-- **Keys.** The same as the Hyprland module wherever Sway has the same idea: Super+Q terminal, Super+R or Super+Space launcher, Super+C close, Super+V float, Super+arrows focus, Super+Shift+arrows move, Super+1…0 workspaces, Super+Shift+S area screenshot, Print full screenshot, Super+Shift+V clipboard history, Super+Shift+E emoji. Super+S shows the scratchpad (Hyprland's special workspace), and Super+Shift+minus sends a window there. Super+M asks before leaving Sway, and Super+Shift+R reloads the config.
+- **Keys.** The same as the Hyprland module wherever Sway has the same idea: Super+Q terminal, Super+R or Super+Space launcher, Super+C close, Super+Shift+V float, Super+arrows focus, Super+Shift+arrows move, Super+1…0 workspaces, Super+Shift+S area screenshot, Print full screenshot, Super+V clipboard history, Super+Shift+E emoji. Super+S shows the scratchpad (Hyprland's special workspace), and Super+Shift+minus sends a window there. Super+M asks before leaving Sway, and Super+Shift+R reloads the config.
 - **Displays.** Sway has its own `monitors` setting, with the same shape as Hyprland's. Set it under `[settings.sway]` in a profile. `output = "desc:Make Model Serial"` matches one display, and `output = ""` matches all of them.
 - **How the values arrive.** Sway's config has no conditions. The installer writes the menu choices and settings to `~/.config/sway/dotfiles_options.json`, and `~/.config/sway/options.py` applies them through `swaymsg` (displays and optional bindings on every reload, plus the programs that start once per session).
 - **Bar and portals.** Waybar lists both compositors' workspace and window widgets and drops the pair whose compositor isn't running. Sway starts `sway-session.target`, which activates `graphical-session.target`. Without that, portals won't start on newer systems.

@@ -8,7 +8,7 @@ hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2
 if features.filemanager then
     hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("dolphin"))
 end
-hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mainMod .. " + SHIFT + V", hl.dsp.window.float({ action = "toggle" }))
 if features.launcher then
     hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("rofi -show drun"))
     hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("rofi -show drun"))
@@ -21,10 +21,7 @@ hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 if features.clipboard then
-    hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd([[
-        item=$(cliphist list | rofi -dmenu -i -no-custom -display-columns 2 -p Clipboard) &&
-            printf '%s\n' "$item" | cliphist decode | wl-copy
-    ]]))
+    hl.bind("SUPER + V", hl.dsp.exec_cmd("~/.local/bin/cliphist-pick"))
 end
 if features.screenshots then
     hl.bind("SUPER + SHIFT + S",

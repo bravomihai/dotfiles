@@ -28,7 +28,7 @@ gaps outer 10
 
 bindsym $mod+c kill
 bindsym $mod+m exec swaynag -t warning -m 'Leave Sway?' -B 'Exit' 'swaymsg exit'
-bindsym $mod+v floating toggle
+bindsym $mod+Shift+v floating toggle
 bindsym $mod+j layout toggle split
 bindsym $mod+Shift+r reload
 

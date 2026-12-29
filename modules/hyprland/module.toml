@@ -43,8 +43,7 @@ packages = ["mako"]
 
 [options.clipboard]
 name = "Clipboard history"
-packages = ["wl-clipboard", "cliphist"]
-modules = ["rofi"]
+modules = ["cliphist"]
 
 [options.screenshots]
 name = "Screenshots"

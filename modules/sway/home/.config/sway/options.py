@@ -36,7 +36,7 @@ def bindings(o):
         yield "bindsym $mod+r exec rofi -show drun"
         yield "bindsym $mod+space exec rofi -show drun"
     if o.get("clipboard"):
-        yield f"bindsym $mod+Shift+v exec {SCRIPTS}/clipboard.sh"
+        yield "bindsym $mod+v exec ~/.local/bin/cliphist-pick"
     if o.get("screenshots"):
         yield f"bindsym $mod+Shift+s exec {SCRIPTS}/screenshot.sh area"
         yield f"bindsym Print exec {SCRIPTS}/screenshot.sh"

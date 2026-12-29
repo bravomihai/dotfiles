@@ -252,8 +252,9 @@ class DependencyTests(unittest.TestCase):
             self.assertEqual(plan.required_by, graph.required_by)
             callers = graph.required_by.get("rofi", {})
             self.assertEqual("networkmanager-dmenu" in callers, "bar" in opts)
-            self.assertEqual(callers.get("hyprland", set()), set(opts) - {"bar"})
-            self.assertEqual("rofi" in graph.modules, bool(opts))
+            self.assertEqual(callers.get("hyprland", set()), set(opts) - {"bar", "clipboard"})
+            self.assertEqual("cliphist" in graph.modules, "clipboard" in opts)
+            self.assertEqual("rofi" in graph.modules, bool(callers))
 
 
 class InlineTreeTests(unittest.TestCase):
@@ -283,9 +284,9 @@ class InlineTreeTests(unittest.TestCase):
 
     def test_each_requester_shows_its_own_dependency(self):
         tree = self.model
-        for option in ("launcher", "clipboard", "emoji"):
+        for option, module in (("launcher", "rofi"), ("clipboard", "cliphist"), ("emoji", "rofi")):
             self.focus("hyprland", "." + option)
-            self.assertIn("rofi", tree.hint())
+            self.assertIn(module, tree.hint())
             self.assertFalse(tree.rows[tree.cursor].children)
         self.focus("hyprland", ".bar", ".network", ".network.menu", "rofi")
         self.assertEqual(sum(r.module == "rofi" for r in tree.rows), 1)

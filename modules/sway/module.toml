@@ -45,8 +45,9 @@ packages = ["mako"]
 
 [options.clipboard]
 name = "Clipboard history"
-packages = ["wl-clipboard", "cliphist"]
-modules = ["rofi"]
+# wtype presses the paste keys; Hyprland can do that itself.
+packages = ["wtype"]
+modules = ["cliphist"]
 
 [options.screenshots]
 name = "Screenshots"

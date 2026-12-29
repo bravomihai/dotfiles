@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""List the clipboard history for cliphist-pick and print the picked line.
+
+Usage: cliphist-menu FOLDER, with `cliphist list` output in FOLDER/list and each picture in FOLDER/image-<id>.
+Rofi and Wofi can't mix one-line text rows with taller picture rows, hence a list of our own.
+"""
+import re
+import sys
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+THUMBNAIL = 96  # Longest side of a miniature, in pixels.
+PICTURE = re.compile(r"(\d+)\t\[\[ binary data .* (?:png|jpe?g|gif|bmp|webp|tiff) (\d+)x(\d+) \]\]")
+CSS = b"""
+window { background: transparent; }
+#box { background: #101012; border-radius: 14px; padding: 8px; color: #efeff3; font: 14px monospace; }
+entry { background: transparent; border: none; box-shadow: none; color: #efeff3; margin-bottom: 4px; }
+list { background: transparent; }
+row { border-radius: 8px; padding: 4px 10px; min-height: 0; outline: none; color: #efeff3; }
+row:hover { background: #26262a; }
+row:selected { background: #414247; }
+"""
+
+
+def miniature(path, width, height):
+    """A still empty picture that already has its final size, so that no row moves once it loads."""
+    scale = min(1, THUMBNAIL / max(width, height, 1))
+    image = Gtk.Image(halign=Gtk.Align.START)
+    image.set_size_request(max(1, round(width * scale)), max(1, round(height * scale)))
+    image.path = str(path)
+    return image
+
+
+def main(folder):
+    window = Gtk.Window()
+    GtkLayerShell.init_for_window(window)
+    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
+    GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+    GtkLayerShell.set_exclusive_zone(window, -1)
+    # It covers the screen, so that a click next to the list closes it.
+    for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+        GtkLayerShell.set_anchor(window, edge, True)
+    window.set_app_paintable(True)
+    window.set_visual(window.get_screen().get_rgba_visual() or window.get_visual())
+    style = Gtk.CssProvider()
+    style.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(window.get_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    search = Gtk.Entry(placeholder_text="Clipboard")
+    rows = Gtk.ListBox()
+    unread = {}
+    for line in (folder / "list").read_text(errors="replace").split("\n")[:-1]:
+        row = Gtk.ListBoxRow()
+        row.line = line
+        if match := PICTURE.fullmatch(line):
+            row.text = "image"
+            image = miniature(folder / f"image-{match[1]}", int(match[2]), int(match[3]))
+            unread[row] = image
+            row.add(image)
+        else:
+            # Joining the words again drops the rarer line breaks, which would make the row taller.
+            text = " ".join(line.partition("\t")[2].split())
+            row.text = text.casefold()
+            row.add(Gtk.Label(label=text, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+        rows.add(row)
+
+    def visible():
+        return [row for row in rows.get_children() if search.get_text().casefold() in row.text]
+
+    def load(*_):
+        """Read only the pictures in view; a long history holds hundreds."""
+        page = scroll.get_vadjustment()
+        for row, image in list(unread.items()):
+            place = row.get_allocation()
+            if not row.get_child_visible() or place.height <= 1 or not (
+                    place.y < page.get_value() + page.get_page_size() and place.y + place.height > page.get_value()):
+                continue
+            del unread[row]
+            try:
+                image.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(image.path, *image.get_size_request()))
+            except GLib.Error:
+                image.set_from_icon_name("image-missing", Gtk.IconSize.MENU)
+
+    def select(row):
+        rows.select_row(row)
+        # Scroll just enough to show it.
+        place = row.get_allocation()
+        scroll.get_vadjustment().clamp_page(place.y, place.y + place.height)
+
+    def changed(_):
+        rows.invalidate_filter()
+        rows.unselect_all()
+        if found := visible():
+            rows.select_row(found[0])
+        scroll.get_vadjustment().set_value(0)
+
+    def pick(_, row):
+        print(row.line)
+        Gtk.main_quit()
+
+    def key(_, event):
+        steps = {Gdk.KEY_Up: -1, Gdk.KEY_Down: 1, Gdk.KEY_ISO_Left_Tab: -1, Gdk.KEY_Tab: 1,
+                 Gdk.KEY_Page_Up: -10, Gdk.KEY_Page_Down: 10}
+        if event.keyval == Gdk.KEY_Escape:
+            Gtk.main_quit()
+        elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if row := rows.get_selected_row():
+                pick(rows, row)
+        elif event.keyval in steps:
+            if found := visible():
+                at = found.index(rows.get_selected_row()) + steps[event.keyval]
+                select(found[max(0, min(at, len(found) - 1))])
+        else:
+            return False
+        return True
+
+    def click(_, event):
+        place = box.get_allocation()
+        if not (place.x <= event.x_root < place.x + place.width and place.y <= event.y_root < place.y + place.height):
+            Gtk.main_quit()
+
+    rows.set_filter_func(lambda row: search.get_text().casefold() in row.text)
+    rows.connect("row-activated", pick)
+    search.connect("changed", changed)
+    window.connect("key-press-event", key)
+    window.connect("button-press-event", click)
+    window.connect("destroy", Gtk.main_quit)
+
+    scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+    scroll.add(rows)
+    scroll.get_vadjustment().connect("value-changed", load)
+    # Fires after rows got their places: at the start and after each search.
+    rows.connect_after("size-allocate", lambda *_: GLib.idle_add(load))
+    box = Gtk.Box(name="box", orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+    box.set_size_request(900, 600)
+    box.pack_start(search, False, False, 0)
+    box.pack_start(scroll, True, True, 0)
+    window.add(box)
+    changed(search)
+    window.show_all()
+    search.grab_focus()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

@@ -1,0 +1,57 @@
+#!/bin/sh
+# Pick an earlier clipboard entry and paste it into the window that was focused
+# (Super+V in Hyprland and Sway). It stays on the clipboard too.
+
+# The shortcut also closes an open picker.
+menu=${0%/*}/cliphist-menu
+pkill -xf "python3 -I $menu .*" && exit
+
+# Remember the window first: once the list closes, focus can follow the mouse somewhere else.
+if [ -n "$SWAYSOCK" ]; then
+    window=$(swaymsg -t get_tree | python3 -c '
+import json, sys
+nodes = [json.load(sys.stdin)]
+for node in nodes:
+    nodes += node.get("nodes", []) + node.get("floating_nodes", [])
+    if node.get("focused") and node.get("pid"):
+        app = node.get("app_id") or node.get("window_properties", {}).get("class", "")
+        print(node["id"], app)')
+else
+    active() { hyprctl activewindow | sed -n 's/^Window \([0-9a-f]*\) .*/\1/p; s/^[[:space:]]*class: //p' | paste -sd ' '; }
+    window=$(active)
+fi
+id=${window%% *}
+class=${window#* }
+
+# Pictures become files so the list can show them; the folder is in memory and goes away with the picker.
+images=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/cliphist-pick.XXXXXX") || exit
+trap 'rm -rf "$images"' EXIT
+trap 'exit 1' HUP INT TERM
+picture='^\([0-9][0-9]*\)\t\[\[ binary data .* \(png\|jpe\{0,1\}g\|gif\|bmp\|webp\|tiff\) [0-9]*x[0-9]* \]\]$'
+cliphist list | tr -d '\000' >"$images/list"
+sed -n "s/$picture/\1/p" "$images/list" | xargs -r -P 8 -I '{}' sh -c 'cliphist decode "$1" >"$2/image-$1"' sh '{}' "$images"
+
+item=$(python3 -I "$menu" "$images")
+[ -n "$item" ] || exit 0
+# Name a picture's type: wl-copy can only guess it where xdg-utils is installed.
+type=$(sed -n "s/$picture/\1 \2/p" "$images/list" | sed -n "s/^${item%%	*} //p")
+printf '%s\n' "$item" | cliphist decode | wl-copy ${type:+--type "image/$type"} || exit
+[ -n "$id" ] || exit 0
+
+# Terminals keep Ctrl+V for the program inside them.
+case $class in
+    kitty | foot | footclient | Alacritty | com.mitchellh.ghostty | org.wezfurlong.wezterm | org.kde.konsole) shift=1 ;;
+    *) shift= ;;
+esac
+
+# Wayland shows the clipboard only to the focused window, so give focus back first and let it settle.
+if [ -n "$SWAYSOCK" ]; then
+    swaymsg "[con_id=$id] focus" >/dev/null
+    sleep 0.2
+    wtype -s 50 -M ctrl ${shift:+-M shift} v
+else
+    # Only when needed: focusing a window also moves the pointer to it.
+    [ "$(active)" = "$window" ] || hyprctl dispatch "hl.dsp.focus({ window = \"address:0x$id\" })" >/dev/null
+    sleep 0.2
+    hyprctl dispatch "hl.dsp.send_shortcut({ mods = \"CTRL${shift:+ SHIFT}\", key = \"V\", window = \"address:0x$id\" })" >/dev/null
+fi

@@ -8,6 +8,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | --- | --- | --- | --- |
 | [`bash`](#bash-bash) | Bash | Shell | all |
 | [`git`](#git-git) | Git | Shell | all |
+| [`cliphist`](#clipboard-history-cliphist-cliphist) | Clipboard history (cliphist) | Desktop | `desktop`, `laptop`, `generic` |
 | [`hypridle`](#idle-and-lock-hypridle-hypridle) | Idle and lock (hypridle) | Desktop | `desktop`, `laptop`, `generic` |
 | [`hyprland`](#hyprland-hyprland) | Hyprland | Desktop | `desktop`, `laptop`, `generic` |
 | [`hyprlock`](#hyprlock-hyprlock) | Hyprlock | Desktop | `desktop`, `laptop`, `generic` |
@@ -49,6 +50,12 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 
 ## Desktop
 
+### Clipboard history (cliphist) (`cliphist`)
+
+- Variants: `desktop`, `laptop`, `generic`
+- Packages: `cliphist`, `wl-clipboard`, `gtk-layer-shell`, `python-gobject`
+- Required packages: `cliphist`, `wl-clipboard`, `gtk-layer-shell`, `python-gobject`
+
 ### Idle and lock (hypridle) (`hypridle`)
 
 - Variants: `desktop`, `laptop`, `generic`
@@ -71,7 +78,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | Dolphin (`filemanager`) | on | all | `dolphin` |
 | Idle and lock (hypridle) (`lock`) | on | all | module `hypridle` |
 | Notifications (Mako) (`notifications`) | on | all | `mako` |
-| Clipboard history (`clipboard`) | on | all | `wl-clipboard`, `cliphist`, module `rofi` |
+| Clipboard history (`clipboard`) | on | all | module `cliphist` |
 | Screenshots (`screenshots`) | on | all | `grim`, `slurp`, `wl-clipboard` |
 | Emoji picker (`emoji`) | on | all | `rofimoji`, `noto-fonts-emoji`, `wl-clipboard`, module `rofi` |
 | Audio and media (`media`) | on | all | `playerctl`, `pipewire`, `pipewire-pulse`, `wireplumber`, `pipewire-alsa`, `rtkit` |
@@ -122,7 +129,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | Dolphin (`filemanager`) | on | all | `dolphin` |
 | Idle and lock (swayidle) (`lock`) | on | all | `swayidle`, `swaylock` |
 | Notifications (Mako) (`notifications`) | on | all | `mako` |
-| Clipboard history (`clipboard`) | on | all | `wl-clipboard`, `cliphist`, module `rofi` |
+| Clipboard history (`clipboard`) | on | all | `wtype`, module `cliphist` |
 | Screenshots (`screenshots`) | on | all | `grim`, `slurp`, `wl-clipboard` |
 | Emoji picker (`emoji`) | on | all | `rofimoji`, `noto-fonts-emoji`, `wl-clipboard`, module `rofi` |
 | Audio and media (`media`) | on | all | `playerctl`, `pipewire`, `pipewire-pulse`, `wireplumber`, `pipewire-alsa`, `rtkit` |
