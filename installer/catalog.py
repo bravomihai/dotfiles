@@ -35,7 +35,11 @@ def module_packages(item, extra=()):
     rows = [(p, *PACKAGE_STATUS(p, item.get("package_names", {}))) for p in packages]
     for source, names in item.get("extra", {}).get(BACKEND, {}).items():
         rows += [(n, *PACKAGE_STATUS(n, {}, source)) for n in names]
-    return rows
+    # Packages this distro ships as one (clangd is part of Arch's clang) take one line.
+    found = {}
+    for row in rows:
+        found.setdefault(row[1], row)
+    return list(found.values())
 
 
 def available(spec, variant, machine=None, core=None, names=None):

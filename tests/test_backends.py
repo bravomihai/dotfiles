@@ -272,6 +272,11 @@ class CoreAndViewTests(unittest.TestCase):
         self.assertEqual(status("cuda", {"debian": {"cuda": False}}), ("cuda", "not packaged here"))
         self.assertEqual(status("yay-bin", {}, "aur"), ("yay-bin", "new (aur)"))
 
+    def test_packages_that_are_one_here_take_one_line(self):
+        item = {"packages": ["clang", "clangd"], "package_names": {"arch": {"clangd": "clang"}}}
+        with patch.object(cat, "PACKAGE_STATUS", lambda p, names: (names["arch"].get(p, p), "new")):
+            self.assertEqual(cat.module_packages(item), [("clang", "clang", "new")])
+
     def test_menu_lists_packages_under_modules_and_counts_shared_ones(self):
         import main
         from module_tree import ModuleTree

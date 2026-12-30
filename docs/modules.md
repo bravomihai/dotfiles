@@ -199,7 +199,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 
 ### C/C++ tools (`clang`)
 
-- Packages: `clang`
+- Packages: `clang`, `clangd`, `clang-format`
 - Required packages: `clang`
 
 ### CUDA toolkit (`cuda`)

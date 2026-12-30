@@ -1,4 +1,13 @@
 name = "C/C++ tools"
 category = "Development"
-packages = ["clang"]
+packages = ["clang", "clangd", "clang-format"]
 core = ["clang"]
+
+# Only Debian ships the language server and the formatter as packages of their own.
+[package_names.arch]
+clangd = "clang"
+clang-format = "clang"
+
+[package_names.fedora]
+clangd = "clang-tools-extra"
+clang-format = "clang-tools-extra"
