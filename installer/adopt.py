@@ -132,7 +132,10 @@ def secret_line(data):
 def refusals(home, rel, items, root=ROOT):
     """Every reason not to adopt. Any reason is a hard stop."""
     reasons = []
-    if matches(rel, ignored(root)):
+    patterns = ignored(root)
+    if linked := [p for p in rel.parents if (home / p).is_symlink()]:
+        return [f"{linked[0]} is a symlink"]
+    if matches(rel, patterns):
         reasons.append(f"{rel} is in ignore.toml")
     source = home / rel
     paths = [source] if source.is_file() else sorted(p for p in source.rglob("*"))
@@ -141,6 +144,11 @@ def refusals(home, rel, items, root=ROOT):
         reasons.append(f"{len(regular)} files: looks like app state, not config")
     for path in paths:
         sub = path.relative_to(home)
+        if path != source and matches(sub, patterns):
+            # Naming the folder is enough, its files don't need a line each.
+            if not matches(sub.parent, patterns):
+                reasons.append(f"{sub} is in ignore.toml")
+            continue
         if path.is_symlink():
             reasons.append(f"{sub} is a symlink")
             continue

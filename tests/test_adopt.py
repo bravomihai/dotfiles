@@ -101,6 +101,14 @@ class AdoptTests(unittest.TestCase):
         self.assertTrue(any("symlink" in r for r in
                             adopt.refusals(self.home, Path(".config/linky"), catalog(self.root), self.root)))
 
+    def test_refuses_ignored_files_inside_and_links_above(self):
+        (self.root / "ignore.toml").write_text('patterns = [".config/app/cache"]\n')
+        self.write(".config/app/conf", "x")
+        self.write(".config/app/cache/x", "x")
+        self.assertEqual(adopt.refusals(self.home, Path(".config/app"), {}, self.root), [".config/app/cache is in ignore.toml"])
+        (self.home / ".config/link").symlink_to(self.home / ".config/app")
+        self.assertEqual(adopt.refusals(self.home, Path(".config/link/conf"), {}, self.root), [".config/link is a symlink"])
+
     def test_cli_preview_never_writes(self):
         self.write(".config/foot/foot.ini", "x\n")
         env = dict(os.environ, HOME=str(self.home), XDG_STATE_HOME=str(self.home / ".local/state"))
