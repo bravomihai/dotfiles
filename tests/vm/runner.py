@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import time
 
 from . import guest, images
 
-SCENARIOS = ("install", "sync", "recovery", "desktop", "boot")
+SCENARIOS = ("install", "sync", "recovery", "desktop", "boot", "hibernate")
 DISTROS = tuple(images.IMAGES)
 
 
@@ -99,11 +100,61 @@ def probe(vm, scenario, phase):
     return code
 
 
+def hibernate_hardware(work, log):
+    """UEFI with its own variables, and an empty disk for the swap."""
+    pair = images.ovmf()
+    if pair is None:
+        raise RuntimeError("No x86_64 UEFI firmware found (Arch and Fedora: edk2-ovmf, Debian: ovmf)")
+    shutil.copyfile(pair[1], work / "vars.fd")
+    swap = work / "swap.qcow2"
+    swap.unlink(missing_ok=True)
+    guest.run(["qemu-img", "create", "-q", "-f", "qcow2", swap, "10G"], log=log)
+    return ["-drive", f"if=pflash,format=raw,readonly=on,file={pair[0]}",
+            "-drive", f"if=pflash,format=raw,file={work / 'vars.fd'}",
+            "-drive", f"file={swap},if=none,id=swap,format=qcow2", "-device", "virtio-blk-pci,drive=swap,serial=labswap"]
+
+
+def hibernate(vm):
+    def later(command):
+        # From a timer, so the SSH session is over before the guest sleeps.
+        vm.remote(f"sudo -n systemd-run --on-active=2 {command}")
+
+    before = vm.boot_id()
+    later("systemctl suspend-then-hibernate")
+    vm.wait(lambda: "suspended" in vm.command("info status"), 60, "suspend")
+    # Longer than the lab's 15 s delay: on unencrypted swap it has to stay suspended.
+    guest.STOP.wait(30)
+    if vm.process.poll() is not None or "suspended" not in vm.command("info status"):
+        raise RuntimeError("The guest left suspend on unencrypted swap")
+    vm.command("system_wakeup")
+    vm.ready()
+    if vm.boot_id() != before:
+        raise RuntimeError("The guest rebooted instead of waking up")
+    probe(vm, "hibernate", "encrypt")
+    vm.reboot()
+    probe(vm, "hibernate", "ready")
+    for command in ("/etc/dotfiles/hibernate", "systemctl suspend-then-hibernate"):
+        before = vm.boot_id()
+        later(command)
+        try:
+            vm.powered_off()
+        except TimeoutError:
+            vm.remote("sudo -n journalctl -b --no-pager -n 80 -u systemd-logind -u 'systemd-*hibernate*' -u 'run-*'; "
+                      "sudo -n journalctl -b -k --no-pager -n 40 -g 'PM:|rtc'; cat /proc/driver/rtc", check=False)
+            raise
+        vm.start()
+        if vm.boot_id() != before:
+            raise RuntimeError(f"{command}: the session was lost")
+    return probe(vm, "hibernate", "done")
+
+
 def exercise(vm, scenario):
     code = probe(vm, scenario, "run")
     if not code and scenario in ("install", "desktop"):
         vm.reboot()
         code = probe(vm, scenario, "after_reboot")
+    if not code and scenario == "hibernate":
+        code = hibernate(vm)
     if not code and scenario == "boot":
         for name in ("kernel", "test.img"):
             with (vm.work / name).open("wb") as stream:
@@ -123,7 +174,9 @@ def scenario_run(work, base, out, scenario, debug, distro):
     disk = work / "scenario.qcow2"
     try:
         guest.overlay(base, disk, out / "run.log")
-        with guest.Guest(work, disk, out, debug, images.arch(distro), images.slowdown(distro)) as vm:
+        # The other distros skip the scenario, so they don't need its hardware.
+        extra = hibernate_hardware(work, out / "run.log") if scenario == "hibernate" and distro == "arch" else ()
+        with guest.Guest(work, disk, out, debug, images.arch(distro), images.slowdown(distro), extra) as vm:
             try:
                 return exercise(vm, scenario)
             finally:

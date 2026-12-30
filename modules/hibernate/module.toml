@@ -1,0 +1,8 @@
+name = "Hibernate"
+category = "System"
+# Needs encrypted swap and an initramfs that can resume, so it is a choice, never a default. See docs/hibernate.md.
+opt_in = true
+variants = ["desktop", "laptop"]
+backends = ["pacman"]
+packages = ["python"]
+core = ["python"]

@@ -26,5 +26,6 @@ For development, [fork the repository and work on `main`](docs/forking.md). On f
 | [Forking](docs/forking.md) | making it yours and staying in step with upstream |
 | [Auto-sync](docs/autosync.md) | how machines update themselves and whom they trust |
 | [Modules](docs/modules.md) | every module, option and setting |
+| [Hibernate](docs/hibernate.md) | saving the session to disk, and what a machine needs for it |
 | [Testing](docs/testing.md) | unit tests, containers and the VM lab |
 | [Design](docs/design.md) | why it works this way |

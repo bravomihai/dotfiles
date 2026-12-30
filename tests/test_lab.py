@@ -28,7 +28,7 @@ class CliTests(unittest.TestCase):
     def test_defaults_run_everything(self):
         args = runner.arguments([])
         self.assertEqual((args.scenario, args.distro, args.debug), (None, None, False))
-        self.assertEqual(runner.SCENARIOS, ("install", "sync", "recovery", "desktop", "boot"))
+        self.assertEqual(runner.SCENARIOS, ("install", "sync", "recovery", "desktop", "boot", "hibernate"))
         self.assertEqual(set(runner.DISTROS), {"arch", "debian", "fedora", "debian-arm64"})
         # The emulated guest is several times slower: only an explicit -d runs it.
         self.assertEqual(set(images.DEFAULT), {"arch", "debian", "fedora"})

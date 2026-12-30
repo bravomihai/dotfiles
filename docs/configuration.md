@@ -102,7 +102,7 @@ default = true
 | `system/etc/` | root-owned copies, mode 0644 (0755 if executable) |
 | `seed/etc/` | a starting file created only when missing, never compared or replaced |
 | `variants/<v>/variant.toml` | that variant's additions: any list key below except `variants`, `arch` and `backends`, plus `[package_names]`, `[extra]` and `[settings]` |
-| `variants/<v>/home/`, `system/`, `seed/` | extra files for that variant, installed like the module's own (no module uses this today; prefer a setting) |
+| `variants/<v>/home/`, `system/`, `seed/` | extra files for that variant, installed like the module's own (prefer a setting; only `hibernate` uses this, for the laptop's `/etc` files) |
 
 Never put credentials in a module.
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Managed by ~/dotfiles (hibernate). The checks are root-owned because the laptop's lid runs them as root.
+exec /etc/dotfiles/hibernate "$@"

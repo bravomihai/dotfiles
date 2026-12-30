@@ -226,8 +226,19 @@ def inspect(report, plan, home, backend, inventory, scoped):
     report.attempt("development.tools", development, plan)
     if "openrgb" in plan.modules:
         report.attempt("boot.openrgb", health_boot.inspect, query)
+    if "hibernate" in plan.modules:
+        report.attempt("boot.hibernate", hibernation)
     if "autosync" in plan.modules:
         report.attempt("automation.git", automation, home)
+
+
+def hibernation(report):
+    """The module's own checks: encrypted swap, and a boot that can load the image."""
+    proc = subprocess.run(["/etc/dotfiles/hibernate", "--check"], stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=60)
+    # The last line only says that it refused.
+    report.test("boot.hibernate", proc.returncode == 0, "Ready to hibernate.",
+                " ".join(proc.stderr.splitlines()[:-1]) or "The check failed.", "See docs/hibernate.md.", "warn")
 
 
 def desktop(report, plan):

@@ -32,6 +32,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 | [`testing`](#testing-vm-lab-testing) | Testing (VM lab) | Development | all |
 | [`autosync`](#auto-sync-dotfiles-autosync) | Auto-sync dotfiles | System | all |
 | [`dnf-automatic`](#automatic-updates-dnf-dnf-automatic) | Automatic updates (dnf) | System | all |
+| [`hibernate`](#hibernate-hibernate) | Hibernate | System | `desktop`, `laptop` |
 | [`journald`](#journal-size-cap-journald) | Journal size cap | System | all |
 | [`openrgb`](#early-rgb-in-the-initramfs-openrgb) | Early RGB in the initramfs | System | `desktop` |
 | [`paccache`](#weekly-package-cache-cleanup-paccache) | Weekly package cache cleanup | System | all |
@@ -257,7 +258,7 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 ### Testing (VM lab) (`testing`)
 
 - CPU: `x86_64`
-- Packages: `qemu-system-x86`, `qemu-img`, `cloud-image-utils`, `openssh`, `python`, `git`, `curl`, `cpio`
+- Packages: `qemu-system-x86`, `qemu-img`, `cloud-image-utils`, `openssh`, `python`, `git`, `curl`, `cpio`, `edk2-ovmf`
 - Required packages: `qemu-system-x86`, `qemu-img`, `cloud-image-utils`
 - Needs devices: `/dev/kvm`
 - Opt-in: never ticked by default or by select-all
@@ -282,6 +283,14 @@ Every module the installer offers, grouped as in the menu. Whether a module show
 - Package managers: `dnf`
 - Packages: `dnf-automatic`
 - Services: `dnf-automatic.timer`
+
+### Hibernate (`hibernate`)
+
+- Variants: `desktop`, `laptop`
+- Package managers: `pacman`
+- Packages: `python`
+- Required packages: `python`
+- Opt-in: never ticked by default or by select-all
 
 ### Journal size cap (`journald`)
 

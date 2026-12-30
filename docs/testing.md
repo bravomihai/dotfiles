@@ -49,6 +49,7 @@ That's the whole interface: an optional scenario, `-d`/`--distro` and `--debug` 
 | `recovery` | a personal edit to a managed file: `--diff` shows it, `--sync` refuses to overwrite it, the interactive diff replaces it with a backup, `--restore` brings it back and won't clobber a newer edit, `--remove` detaches one module only |
 | `desktop` | desktop vs laptop configuration, then a real Hyprland session (Arch) or the Sway session that stands in for it (Debian, Fedora) on a virtual display: config errors or Sway's socket, monitors, Waybar, GTK and Qt themes (the Qt one through `environment.d` under Sway), PipeWire, portals, a notification, a Kitty window, health checks and a screenshot |
 | `boot` | builds a real initramfs with the OpenRGB hook, boots it in a second, diskless QEMU: the SMBus driver and `i2c_dev` must be live before OpenRGB starts and load a synthetic profile |
+| `hibernate` | Arch only: the module refuses missing and unencrypted swap, and closing the lid then only suspends; with a swap file on LUKS, under UEFI, the command and suspend-then-hibernate power the guest off and the next boot brings the same session back. No NVIDIA card in the guest, so that part is only unit-tested. |
 
 ### Distros
 
@@ -58,13 +59,14 @@ Pinned cloud images, verified by SHA-256. Debian uses the `generic` image, not `
 | --- | --- | --- | --- | --- |
 | install, sync, recovery | full | full | full | full |
 | desktop | Hyprland session | Sway session | Sway session | configuration only: a software-rendered session under emulation adds nothing the native guests don't |
+| hibernate | full | skipped | skipped | skipped |
 | boot | mkinitcpio, full | initramfs-tools image and its fallback; RGB skipped (no OpenRGB package) | dracut, full | initramfs-tools image and its fallback; early RGB is x86_64-only |
 
 **The arm64 guest** covers the Pi's CPU architecture. There is no KVM across architectures, so QEMU emulates it (TCG) with UEFI firmware. That makes it several times slower, so a bare `./tests/lab` leaves it out and only `-d debian-arm64` runs it. Every host and guest timeout for it is stretched by a fixed factor, and no assertion changes.
 
 ### Host needs
 
-Install the **Testing (VM lab)** module: `./install.sh testing`, or Development → Testing (VM lab) in the menu. It holds the lab's host packages for Arch, Debian and Fedora (QEMU for x86_64 and, as its `arm64` option, for arm64 with UEFI firmware, plus qemu-img, cloud-image-utils, OpenSSH, Python, Git, curl and cpio). `./tests/lab` checks that same list before it starts, names whatever is missing and points at the module. The module is never ticked by default or by select-all, and it is hidden on machines without `/dev/kvm` or with a non-x86_64 CPU. You also need read/write access to `/dev/kvm`.
+Install the **Testing (VM lab)** module: `./install.sh testing`, or Development → Testing (VM lab) in the menu. It holds the lab's host packages for Arch, Debian and Fedora (QEMU for x86_64 and, as its `arm64` option, for arm64 with UEFI firmware, plus qemu-img, cloud-image-utils, UEFI firmware, OpenSSH, Python, Git, curl and cpio). `./tests/lab` checks that same list before it starts, names whatever is missing and points at the module. The module is never ticked by default or by select-all, and it is hidden on machines without `/dev/kvm` or with a non-x86_64 CPU. You also need read/write access to `/dev/kvm`.
 
 A full run of the KVM distros takes about 15 minutes and 4.5 GB of RAM per parallel guest.
 

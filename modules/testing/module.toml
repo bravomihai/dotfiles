@@ -6,7 +6,7 @@ opt_in = true
 # The lab runs x86_64 guests under KVM; it can't on other CPUs or without /dev/kvm.
 arch = ["x86_64"]
 devices = ["/dev/kvm"]
-packages = ["qemu-system-x86", "qemu-img", "cloud-image-utils", "openssh", "python", "git", "curl", "cpio"]
+packages = ["qemu-system-x86", "qemu-img", "cloud-image-utils", "openssh", "python", "git", "curl", "cpio", "edk2-ovmf"]
 core = ["qemu-system-x86", "qemu-img", "cloud-image-utils"]
 
 [options.arm64]
@@ -20,6 +20,7 @@ openssh = "openssh-client"
 python = "python3"
 qemu-system-aarch64 = "qemu-system-arm"
 edk2-aarch64 = "qemu-efi-aarch64"
+edk2-ovmf = "ovmf"
 
 [package_names.fedora]
 qemu-system-x86 = "qemu-system-x86-core"

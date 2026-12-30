@@ -1,0 +1,145 @@
+#!/usr/bin/python3 -IB
+"""Managed by ~/dotfiles (hibernate). Hibernate only if the memory image is encrypted and can be resumed.
+
+    hibernate           save memory to disk and power off
+    hibernate --check   only say whether that would work
+    hibernate --lid     for systemd: suspend then hibernate, or a plain suspend if a check fails
+
+It never creates swap and never changes boot settings.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SYS = Path("/sys")
+PROC = Path("/proc")
+MODULES = Path("/usr/lib/modules")
+SLEEP = "/usr/lib/systemd/systemd-sleep"
+
+
+def output(*args):
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=20, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def unescape(text):
+    """/proc writes spaces in paths as octal."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), text)
+
+
+def encrypted(name):
+    """Whether everything under this block device is LUKS. A plain mapping has a throwaway key: it can't resume."""
+    device = SYS / "class/block" / name
+    try:
+        if (device / "dm/uuid").read_text().startswith("CRYPT-LUKS"):
+            return True
+    except OSError:
+        pass
+    below = [d.name for d in (device / "slaves").iterdir()] if (device / "slaves").is_dir() else []
+    return bool(below) and all(map(encrypted, below))
+
+
+def devices(path):
+    """Block devices holding a file. Goes by mount point, since the swap file's folder may be private."""
+    best = None
+    for line in (PROC / "self/mountinfo").read_text().splitlines():
+        left, _, right = line.partition(" - ")
+        point = unescape(left.split()[4])
+        # A later mount on the same point covers the earlier one.
+        if Path(path).is_relative_to(point) and (best is None or len(point) >= len(best[0])):
+            best = point, unescape(right.split()[1])
+    if best is None or not best[1].startswith("/dev/"):
+        return []
+    name = Path(best[1]).resolve().name
+    # A Btrfs filesystem can span several disks.
+    for pool in (SYS / "fs/btrfs").glob("*/devices"):
+        members = [d.name for d in pool.iterdir()]
+        if name in members:
+            return members
+    return [name]
+
+
+def swaps():
+    """Disk swap as (path, type). zram lives in memory, so it can't hold the image."""
+    rows = [line.split() for line in (PROC / "swaps").read_text().splitlines()[1:]]
+    return [(unescape(r[0]), r[1]) for r in rows if not Path(r[0]).name.startswith("zram")]
+
+
+def private(path, kind):
+    names = [Path(path).resolve().name] if kind == "partition" else devices(path)
+    return bool(names) and all(map(encrypted, names))
+
+
+def initrd_problem():
+    times = dict(line.split("=", 1) for line in output(
+        "systemctl", "show", "-p", "InitRDTimestampMonotonic", "-p", "UserspaceTimestampMonotonic").splitlines())
+    if int(times.get("InitRDTimestampMonotonic") or 0) == 0 and "resume=" not in (PROC / "cmdline").read_text():
+        return "This boot's initramfs has no systemd and no resume=, so nothing would load the image."
+    if not (SYS / "module/nvidia").exists():
+        return None
+    # In the initramfs the NVIDIA driver refuses to hand the card over to the saved system, and the session is lost.
+    line = output("journalctl", "-b", "-k", "-q", "--no-pager", "-o", "short-monotonic", "-n", "1",
+                  "-g", "loading nvidia unix")
+    loaded = re.match(r"\[\s*([\d.]+)\]", line)
+    if not loaded:
+        return "Can't tell when the NVIDIA driver loaded (no kernel journal)."
+    if float(loaded[1]) * 1e6 < int(times.get("UserspaceTimestampMonotonic") or 0):
+        return "The NVIDIA driver loads in the initramfs, which breaks waking up. Take it out and reboot."
+    return None
+
+
+def problems():
+    found = []
+    disk = swaps()
+    if not disk:
+        found.append("No swap on disk (zram doesn't count).")
+    found += [f"{path} isn't on LUKS encryption, and the image can hold unlocked passwords."
+              for path, kind in disk if not private(path, kind)]
+    params = PROC / "driver/nvidia/params"
+    if params.exists():
+        # The driver parks video memory in a file while the machine is off.
+        folder = re.search(r'^TemporaryFilePath: "(.*)"$', params.read_text(), re.M)
+        folder = folder[1] if folder and folder[1] else "/tmp"
+        if not private(folder, "file"):
+            found.append(f"{folder}, where NVIDIA saves video memory, isn't on an encrypted disk.")
+    if not (MODULES / os.uname().release).is_dir():
+        found.append("The kernel was updated since boot. Reboot first.")
+    if problem := initrd_problem():
+        found.append(problem)
+    answer = output("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager", "CanHibernate")
+    if disk and answer == 's "na"':
+        found.append("systemd says this machine can't hibernate (too little swap, or no way to find it at boot).")
+    elif disk and answer not in ('s "yes"', 's "challenge"'):
+        found.append(f"systemd won't let you hibernate now (it answered {answer[2:] or 'nothing'}).")
+    return found
+
+
+def main(args):
+    if args not in ([], ["--check"], ["--lid"]):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        found = problems()
+    except (OSError, ValueError, IndexError) as error:
+        found = [f"Could not check this machine: {error}"]
+    for problem in found:
+        print(problem, file=sys.stderr)
+    if args == ["--lid"]:
+        os.execv(SLEEP, [SLEEP, "suspend" if found else "suspend-then-hibernate"])
+    if found:
+        print("Not hibernating. See docs/hibernate.md in the dotfiles.", file=sys.stderr)
+        return 1
+    if args:
+        print("Ready to hibernate.")
+        return 0
+    return subprocess.run(["systemctl", "hibernate"]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

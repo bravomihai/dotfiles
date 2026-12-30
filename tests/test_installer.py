@@ -718,7 +718,9 @@ class SettingTests(unittest.TestCase):
 
     def test_variants_carry_no_files(self):
         self.assertEqual(sorted(map(str, (ROOT / "modules").glob("*/variants/*/*"))),
-                         sorted(map(str, (ROOT / "modules").glob("*/variants/*/variant.toml"))))
+                         sorted(map(str, [*(ROOT / "modules").glob("*/variants/*/variant.toml"),
+                                          # Settings can't write to /etc: the lid and sleep rules are for laptops only.
+                                          ROOT / "modules/hibernate/variants/laptop/system"])))
 
     def test_stack_module_variant_profile(self):
         generic = {"output": "", "mode": "preferred", "position": "auto", "scale": 1}

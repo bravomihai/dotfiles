@@ -52,6 +52,16 @@ def firmware():
     return next((Path(p) for p in FIRMWARE if Path(p).is_file()), None)
 
 
+# UEFI for the x86_64 hibernate scenario: systemd keeps the image's location in an EFI variable.
+OVMF = (("/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"),
+        ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+        ("/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"))
+
+
+def ovmf():
+    return next((pair for pair in OVMF if all(Path(p).is_file() for p in pair)), None)
+
+
 def verify(path, expected):
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:

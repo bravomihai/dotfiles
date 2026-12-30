@@ -1,0 +1,2 @@
+# Only a reload: restarting logind would end the session.
+reload = ["systemd-logind.service"]

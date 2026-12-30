@@ -89,8 +89,9 @@ def machine(arch, work):
 
 
 class Guest:
-    def __init__(self, work, disk, out, debug=False, arch="x86_64", slowdown=1):
-        self.work, self.disk, self.out, self.debug = work, disk, out, debug
+    def __init__(self, work, disk, out, debug=False, arch="x86_64", slowdown=1, extra=()):
+        """extra: more QEMU arguments, for a scenario that needs its own hardware."""
+        self.work, self.disk, self.out, self.debug, self.extra = work, disk, out, debug, extra
         self.arch, self.slowdown = arch, slowdown
         self.log = out / "run.log"
         self.process = None
@@ -101,7 +102,13 @@ class Guest:
         self.sockets = tempfile.TemporaryDirectory(prefix="lab-", dir="/tmp")
         self.monitor = Path(self.sockets.name) / "qmp"
         self.vnc = self.monitor.with_name("display")
-        cmd = [*machine(self.arch, self.work),
+        self.start()
+        return self
+
+    def start(self):
+        """Power on. Also after a hibernated guest powered itself off: same disk, new QEMU, new SSH port."""
+        self.monitor.unlink(missing_ok=True)
+        cmd = [*machine(self.arch, self.work), *self.extra,
                "-display", "none", "-monitor", "none", "-no-user-config",
                "-qmp", f"unix:{self.monitor},server=on,wait=off",
                "-smbios", "type=1,serial=dotfiles-test-lab",
@@ -122,7 +129,6 @@ class Guest:
                         "-o", f"UserKnownHostsFile={self.work / 'known_hosts'}", "-o", "ConnectTimeout=4",
                         "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3"]
             self.ready()
-            return self
         except BaseException:
             self.close()
             raise
@@ -181,6 +187,23 @@ class Guest:
         # SSH may be up while Docker is still activating. Health checks inspect individual units.
         self.remote("systemctl is-system-running --wait || test $(systemctl is-system-running) = degraded",
                     timeout=180)
+
+    def boot_id(self):
+        path = self.work / "boot-id"
+        with path.open("wb") as stream:
+            self.remote("cat /proc/sys/kernel/random/boot_id /dev/shm/lab", output=stream)
+        return path.read_text()
+
+    def powered_off(self, timeout=90):
+        """Wait for the guest to switch itself off."""
+        end = time.monotonic() + timeout
+        while self.process.poll() is None:
+            if time.monotonic() > end:
+                raise TimeoutError("The guest did not power off")
+            if STOP.wait(1):
+                raise InterruptedError("Cancelled")
+        if self.process.returncode:
+            raise RuntimeError(f"QEMU exited {self.process.returncode}. See run.log")
 
     def provision(self, distro, files):
         self.remote("cloud-init status --wait", timeout=240)
