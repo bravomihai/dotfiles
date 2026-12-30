@@ -133,7 +133,7 @@ The full Neovim config (desktop, laptop and generic variants) loads its plugins 
 
 The early service loads the profile `early-rgb`. A fresh install creates an empty one (no LEDs set) and never touches it again. To set your boot colors run `sudo openrgb --config /etc/openrgb`, save the profile as `early-rgb`, then rebuild the initramfs. OpenRGB 1.0+ saves `profiles/early-rgb.json`; 0.9 and the 1.0 release candidates save `early-rgb.orp` and ignore the empty JSON, so there early RGB does nothing until you save once. Keep `/etc/openrgb/` in a private backup.
 
-`openrgb-late.service` loads the same profile again after boot. OpenRGB looks for USB devices only once, and some motherboard controllers appear after the early run has started; without the second run they stay dark while the RAM lights up.
+`openrgb-late.service` loads the same profile again after boot. OpenRGB looks for USB devices only once, and some motherboard controllers appear after the early run has started; without the second run they stay dark while the RAM lights up. It also runs after waking from hibernation, because a controller that lost standby power forgets its colors; the lights come back 10 to 15 seconds after the session.
 
 ## Clipboard history
 

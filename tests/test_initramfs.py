@@ -11,7 +11,8 @@ import initramfs
 from catalog import catalog, resolve
 
 HOOKS = ROOT / "modules/openrgb/initramfs"
-UNITS = {Path("etc/systemd/system", name) for name in ("openrgb-early.service", "openrgb-late.service")}
+UNITS = {Path("etc/systemd/system", name) for name in (
+    "openrgb-early.service", "openrgb-late.service", "systemd-hibernate.service.d/60-openrgb.conf")}
 
 
 class AdapterTests(unittest.TestCase):
@@ -114,6 +115,13 @@ class EarlyRgbProfileTests(unittest.TestCase):
         # --gui would keep it running, and oneshot would delay the login by the whole detection.
         self.assertNotIn("--gui", unit)
         self.assertIn("Type=exec\nRemainAfterExit=yes\n", unit)
+
+    def test_late_service_runs_again_after_hibernation(self):
+        plan = resolve(catalog(), ["openrgb"], "desktop", machine="x86_64")
+        drop_in = plan.system[Path("etc/systemd/system/systemd-hibernate.service.d/60-openrgb.conf")].read_text()
+        # It stays active after the boot run, so only a restart runs it again. The "-" and --no-block
+        # keep a failed or slow run from failing or delaying the wake-up.
+        self.assertIn("\nExecStartPost=-/usr/bin/systemctl restart --no-block openrgb-late.service\n", drop_in)
 
     def test_profile_is_seeded_not_managed(self):
         import json
