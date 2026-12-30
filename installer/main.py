@@ -28,8 +28,8 @@ import sync_report
 from catalog import ROOT, VARIANTS, available, catalog, read, reasons, resolve, substitute
 from apply import run
 from apply import (changes, deploy_home, kernel_replaced, deploy_system, start_services, detach, enable_user, guard,
-                   inactive, join_groups,
-                   missing_groups, reload_running, state_dir,
+                   inactive, join_groups, lock,
+                   missing_groups, reload_running, reload_user_units, state_dir,
                    link_matches, missing_seeds, output, present, system_changes)
 
 
@@ -287,9 +287,11 @@ def adopt_command(args, parser, items):
         raise ValueError("Refusing to adopt:\n  " + "\n  ".join(reasons))
     if args.dry_run:
         return
+    held = lock(home)
     name = adopt.adopt(home, rel)
     plan = resolve(catalog(), [name], args.variant or "generic")
     deploy_home(plan, home)
+    held.close()
     print(f"Linked. Review with: git status modules/{name}  (nothing was committed)")
 
 
@@ -317,9 +319,12 @@ def restore_command(args, parser):
         return
     if input("Restore these files? [y/N] ").strip().lower() != "y":
         raise SystemExit("Cancelled.")
-    restore.apply(home, run, remove, put_back)
+    with lock(home):
+        kept = restore.apply(home, run, remove, put_back)
+    for rel in kept:
+        print(f"  kept {rel}: it changed in the meantime")
     print("Done. The saved selection is unchanged. Run ./install.sh --diff --dry-run to compare.")
-    return 1 if conflicts else None
+    return 1 if conflicts or kept else None
 
 
 def upgrade_selection(previous):
@@ -571,17 +576,24 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         links = [r for r,(s,_) in plan.links.items() if link_matches(guard(home,r),s)]
         print("Detach only:", *links, sep="\n  ")
         if links and not args.dry_run and input("Detach these links? [y/N] ").lower() == "y":
+            held = lock(home)
             detach(plan, home)
             if previous and set(roots).intersection(previous["roots"]):
                 if remaining:
                     remember(home, remaining, required, previous, previous.get("profile"), previous.get("preferences"))
                 elif not state.is_symlink():
                     state.unlink()
+            held.close()
         return
     todo = changes(plan, home)
-    conflicts = [r for r in todo if present(home/r)]
-    if args.sync:
-        conflicts = [r for r in conflicts if r not in plan.generated or not restore.managed_generated(home, r)]
+
+    def replaced(todo):
+        found = [r for r in todo if present(home/r)]
+        if args.sync:
+            found = [r for r in found if r not in plan.generated or not restore.managed_generated(home, r)]
+        return found
+
+    conflicts = replaced(todo)
     desktop = preferences.changes(plan.gsettings)
     request = bootstrap.Packages(set(), set(), False)
     system, services, groups, user_units = {}, set(), set(), set()
@@ -632,7 +644,9 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         report("Groups:", ", ".join(sorted(groups)), keep=True)
     if system and plan.reload:
         report("Reload if running:", *sorted(plan.reload))
-    rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in system)
+    owed = initramfs.owed(state_dir(home))
+    rebuild = image_tool and not args.configs_only and bool(feeds_image) and (
+        owed.exists() or any(dest.relative_to("/") in feeds_image for dest in system))
     if feeds_image and not args.configs_only:
         driver, vendor = initramfs.smbus_driver()
         report(f"Initramfs: {image_tool.name if image_tool else 'no supported tool found'};"
@@ -641,7 +655,7 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
             report("Rebuild initramfs:", " ".join(image_tool.rebuild), keep=True)
         report("Early RGB stays opt-in: kernel command line and preset are yours to change. See docs/install.md#hardware-notes.", keep=True)
     packages_pending = request.pending
-    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signers)
+    pending = bool(packages_pending or system or services or todo or desktop or groups or user_units or new_signers or rebuild)
     if short:
         # Clear what a menu left below the cursor (consoles without an alternate screen keep it).
         print("\x1b[J", end="")
@@ -660,27 +674,38 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         if args.sync:
             print("User settings: Already up to date.")
             save_selection()
+            if not args.dry_run:
+                reload_user_units(plan, home)
             return finish_sync()
         if interactive and not args.dry_run and not args.diff and not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
         save_selection()
+        if not args.dry_run and not args.diff:
+            reload_user_units(plan, home)
         print("Already up to date.")
         return
     if args.diff:
         ask = drift.prompt if not args.dry_run and sys.stdin.isatty() and sys.stdout.isatty() else None
         reloads = {dest: items[src.relative_to(ROOT / "modules").parts[0]].get("reload", ())
                    for dest, src in system.items()}
-        left = drift.run(plan, home, system, ask, image_tool=image_tool, feeds_image=feeds_image, reloads=reloads)
-        return left or int(bool(packages_pending or services or groups or user_units or desktop))
+        held = lock(home) if ask else contextlib.nullcontext()
+        with held:
+            left = drift.run(plan, home, system, ask, image_tool=image_tool, feeds_image=feeds_image, reloads=reloads)
+        return left or int(bool(packages_pending or services or groups or user_units or desktop
+                                or owed.exists() and rebuild))
     if args.dry_run:
         return finish_sync() if args.sync else None
     if os.geteuid() == 0:
         raise ValueError("Run as your regular user")
     if args.sync and conflicts and (args.json or os.environ.get("DOTFILES_AUTO_SYNC") == "1"):
         raise ValueError("Local changes require interactive --sync: " + ", ".join(map(str, conflicts)))
-    if interactive or conflicts or system or services or packages_pending or groups or user_units:
+    if interactive or conflicts or system or services or packages_pending or groups or user_units or rebuild:
         if not menu.confirm(bool(nav.index)):
             raise SystemExit("Cancelled.")
+    held = lock(home)
+    # The plan may have been on screen for a while. Replace only what it named.
+    if new := set(replaced(changes(plan, home))).difference(conflicts):
+        raise ValueError("Changed since the plan was made, so nothing was done: " + ", ".join(sorted(map(str, new))))
     if new_signers:
         signers.create()
     reporter = progress.configure(state_dir(home), summary)
@@ -705,6 +730,8 @@ def configure(args, items, profiles, parser, home, state, previous, nav, backend
         print("The kernel was upgraded: reboot to start", ", ".join(sorted(inactive(services))),
               "then run ./install.sh --health")
     save_selection()
+    reload_user_units(plan, home)
+    held.close()
     print(f"Full log: {reporter.log_path}")
     if args.sync:
         return finish_sync()
@@ -736,6 +763,9 @@ def apply_steps(plan, home, request, backend, desktop, system, services, image_t
             count = len(changes(plan, home))
             deploy_home(plan, home)
             step.count(count, count)
+    owed = initramfs.owed(state_dir(home))
+    if image_tool:
+        owed.touch()
     if system:
         with reporter.stage("System files") as step:
             deploy_system(system)
@@ -746,6 +776,7 @@ def apply_steps(plan, home, request, backend, desktop, system, services, image_t
     if image_tool:
         with reporter.stage("Boot image"):
             run(*image_tool.rebuild, parse=progress.parse_lines)
+        owed.unlink()
     if services:
         with reporter.stage("System services") as step:
             start_services(services)

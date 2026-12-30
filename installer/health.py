@@ -14,7 +14,7 @@ import health_boot
 import machine as machine_config
 import preferences
 import signers
-from apply import guard, link_matches, missing_groups
+from apply import guard, link_matches, missing_groups, system_mode
 from catalog import ROOT
 
 RECOVERABLE = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
@@ -104,6 +104,8 @@ def files(report, plan, home):
                 else:
                     value = expected.encode() if kind == "generated" else expected.read_bytes()
                     matches = not path.is_symlink() and path.is_file() and path.read_bytes() == value
+                    if kind == "system" and matches:
+                        matches = path.stat().st_mode & 0o777 == system_mode(expected)
                 if not matches:
                     drift.append(str(rel))
             except PermissionError:

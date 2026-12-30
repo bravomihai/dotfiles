@@ -332,6 +332,15 @@ class SyncTests(unittest.TestCase):
         self.commit("good", "second")
         self.assertIn("unpushed", self.run_sync()[1][1])
 
+    def test_waits_while_another_run_changes_the_machine(self):
+        self.commit("good", "update")
+        head = self.git("rev-parse", "HEAD", cwd=self.machine).stdout
+        with autosync.lock(self.tmp.resolve()):
+            self.assertEqual(self.run_sync(), (0, None))
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.machine).stdout, head)
+        status, message = self.run_sync()
+        self.assertEqual((status, message[0]), (0, "dotfiles synced"))
+
     def test_dirty_tree_is_skipped(self):
         self.commit("good", "second")
         (self.machine / "file").write_text("local edit")

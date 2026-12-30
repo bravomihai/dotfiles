@@ -95,6 +95,20 @@ def updates(tmp):
     signers.write_text(authorized)
     cmd("systemctl", "--user", "start", service)
     assert Path(".git/FETCH_HEAD").is_file()
+    # Changed units count right away: the timer is a generated file, the service a link into the checkout.
+    module = Path("modules/autosync")
+    source = module / "home/.config/systemd/user" / service
+    manifest = module / "module.toml"
+    for path, old, new in ((manifest, 'default = "hourly"', 'default = "yearly"'),
+                           (source, "Description=dotfiles: pull", "Description=changed: pull")):
+        assert old in path.read_text()
+        path.write_text(path.read_text().replace(old, new))
+    sync()
+    assert "OnCalendar=*-01-01" in cmd("systemctl", "--user", "show", "-p", "TimersCalendar", timer)
+    assert "changed:" in cmd("systemctl", "--user", "show", "-p", "Description", service)
+    git("checkout", "--", module)
+    sync()
+    assert "OnCalendar=*-01-01" not in cmd("systemctl", "--user", "show", "-p", "TimersCalendar", timer)
     # Prevent a scheduled run racing the synthetic commits below.
     cmd("systemctl", "--user", "stop", timer)
     assert cmd("systemctl", "--user", "is-active", timer, expected=(3,)) == "inactive"

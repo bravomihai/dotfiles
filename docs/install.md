@@ -113,7 +113,7 @@ Each check has `id`, `status` (`ok`, `warn`, `skip`, `fail`), `message` and an o
 | `./install.sh --unmanaged` | Config in `~` and `~/.config` no module owns and `ignore.toml` doesn't exclude |
 | `./install.sh --adopt .config/foot` | Copy it into a new `modules/foot` and link it back; never commits, refuses files that look secret or hold a line like `password = …` |
 
-Every run that changes home files keeps a backup in `$XDG_STATE_HOME/dotfiles/backups/install-<time>-*/` with a `manifest.json`. Restore removes what that run created and puts back what it replaced; files edited since are kept and reported, and the saved selection stays. Replaced `/etc` files are copied to `/var/backups-dotfiles.*`. Package installs and system changes are not transactional.
+Every run that changes home files keeps a backup in `$XDG_STATE_HOME/dotfiles/backups/install-<time>-*/` with a `manifest.json`. Restore removes what that run created and puts back what it replaced; files edited since are kept and reported, and the saved selection stays. It also undoes a run that was killed halfway. Only one run at a time may change things; a second one stops and says so. Replaced `/etc` files are copied to `/var/backups-dotfiles.*`. Package installs and system changes are not transactional.
 
 ## Neovim version
 

@@ -38,6 +38,12 @@ def smbus_driver(cpuinfo=None):
     return driver, vendor or "unknown"
 
 
+def owed(state):
+    """Exists from before the first hook file changes until the image is rebuilt. Without it, a failed
+    rebuild would be forgotten: the next run finds the files in place and nothing left to do."""
+    return state / "boot-image-pending"
+
+
 def add_files(plan, items, tool, root, *, scope=None):
     """Add the detected tool's hook files to plan.system and remember which files feed the image."""
     feeding = set()

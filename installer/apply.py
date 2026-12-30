@@ -1,4 +1,5 @@
 """Plan changes, back up individual files and apply Stow packages."""
+import fcntl
 import grp
 import hashlib
 import json
@@ -70,6 +71,21 @@ def state_dir(home, env=None):
     return base
 
 
+def lock(home):
+    """Only one run at a time may change things: a second one would work from an outdated plan.
+
+    Held until the returned file is closed, at the latest when the process ends."""
+    path = state_dir(home) / "lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = path.open("a")
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        stream.close()
+        raise ValueError("Another run is changing this machine. Try again when it is done.") from None
+    return stream
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -84,6 +100,13 @@ def backup_dir(home):
     return path
 
 
+def same(dest, copy):
+    """Is the file at dest still what was copied for the backup?"""
+    if dest.is_symlink() or copy.is_symlink():
+        return dest.is_symlink() and copy.is_symlink() and os.path.abspath(dest.parent / os.readlink(dest)) == os.readlink(copy)
+    return dest.is_file() and dest.read_bytes() == copy.read_bytes()
+
+
 def write_manifest(backup, plan, todo, saved):
     """What a run created and what it replaced: everything --restore needs to undo it."""
     created = {}
@@ -94,9 +117,18 @@ def write_manifest(backup, plan, todo, saved):
             created[str(rel)] = {"sha256": digest(plan.generated[rel].encode())}
     data = {"version": 1, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "created": created,
             "replaced": {str(rel): str(copy.relative_to(backup)) for rel, copy in saved.items()}}
-    with (backup / "manifest.json").open("w") as stream:
+    save_manifest(backup, data)
+
+
+def save_manifest(backup, data):
+    """Replace the manifest in one step, so an interruption never leaves half of one."""
+    tmp = backup / "manifest.tmp"
+    with tmp.open("w") as stream:
         json.dump(data, stream, indent=2)
         stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp, backup / "manifest.json")
 
 
 def deploy_home(plan, home):
@@ -108,6 +140,7 @@ def deploy_home(plan, home):
     backup = backup_dir(home)
     saved = {}
     pending = []
+    # Copies and manifest come first: from here on --restore can undo a run that dies halfway.
     try:
         for rel in todo:
             dest = guard(home, rel)
@@ -120,8 +153,18 @@ def deploy_home(plan, home):
                 else:
                     shutil.copy2(dest, copy)
                 saved[rel] = copy
-                dest.unlink()
+        write_manifest(backup, plan, todo, saved)
+    except BaseException:
+        shutil.rmtree(backup)  # Only copies: nothing in home has changed yet.
+        raise
+    try:
+        for rel in todo:
             pending.append(rel)
+            if rel in saved:
+                dest = guard(home, rel)
+                if not same(dest, saved[rel]):
+                    raise ValueError(f"{dest} changed while it was being replaced. Nothing was done, try again.")
+                dest.unlink()
         for rel in todo:
             if rel in plan.generated:
                 dest = guard(home, rel)
@@ -137,7 +180,6 @@ def deploy_home(plan, home):
             run("stow", "--no-folding", "--dir", folder, "--target", home, *skip, "home", cwd=folder)
         if changes(plan, home):
             raise ValueError("Stow left unresolved targets")
-        write_manifest(backup, plan, todo, saved)
     except BaseException:
         for rel in reversed(pending):
             dest = home / rel
@@ -147,6 +189,7 @@ def deploy_home(plan, home):
                 dest.unlink()
             if rel in saved and not present(dest):
                 shutil.copy2(saved[rel], dest, follow_symlinks=False)
+        save_manifest(backup, {**json.loads((backup / "manifest.json").read_text()), "restored": True})
         raise
 
 
@@ -158,13 +201,18 @@ def detach(plan, home):
             dest.unlink()
 
 
+def system_mode(src):
+    """Executable in the repo (e.g. initramfs-tools hooks) stays executable in /etc."""
+    return 0o755 if os.access(src, os.X_OK) else 0o644
+
+
 def system_changes(plan):
     result = {}
     for rel, src in plan.system.items():
         dest = guard(Path("/"), rel)
         if dest.is_symlink():
             raise ValueError(f"Refusing system symlink: {dest}")
-        if not dest.exists() or dest.read_bytes() != src.read_bytes():
+        if not dest.exists() or dest.read_bytes() != src.read_bytes() or dest.stat().st_mode & 0o777 != system_mode(src):
             result[dest] = src
     return result
 
@@ -209,8 +257,7 @@ def deploy_system(files):
                 old = Path(output("sudo", "mktemp", "-d", "/var/backups-dotfiles.XXXXXXXX")[0])
                 progress.current.say(f"System backup: {old}")
             run("sudo", "install", "-D", "-m", "600", dest, old / dest.relative_to("/"))
-        # Executable in the repo (e.g. initramfs-tools hooks) stays executable in /etc.
-        run("sudo", "install", "-D", "-m", "755" if os.access(src, os.X_OK) else "644", src, dest)
+        run("sudo", "install", "-D", "-m", f"{system_mode(src):o}", src, dest)
     if files:
         run("sudo", "systemctl", "daemon-reload")
 
@@ -245,6 +292,22 @@ def enable_user(units):
     if units:
         run("systemctl", "--user", "daemon-reload")
         run("systemctl", "--user", "enable", "--now", *sorted(units))
+
+
+def reload_user_units(plan, home):
+    """Let systemd read changed user units, even when nothing else had to be done.
+
+    Their links stay the same when only the content changes, so systemd is the one that knows."""
+    # The user manager reads units from the login home only.
+    if home != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() or not shutil.which("systemctl"):
+        return
+    units = sorted(rel.name for rel in (*plan.links, *plan.generated) if rel.parent == Path(".config/systemd/user"))
+    if not units:
+        return
+    state = subprocess.run(["systemctl", "--user", "show", "--property=NeedDaemonReload", *units],
+                           capture_output=True, text=True).stdout
+    if "NeedDaemonReload=yes" in state:
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
 
 
 def missing_groups(groups, user=None):

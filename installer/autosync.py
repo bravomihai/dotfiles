@@ -16,6 +16,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import ROOT
 import machine
+from apply import lock
 import signers
 import sync_report
 
@@ -149,10 +150,16 @@ def sync():
         if action == "skip":
             notify("dotfiles sync skipped", reason)
             return 1
-        # Record the verified commit before moving HEAD. Only retry that exact revision.
-        marker.write_text(upstream + "\n")
-        git("merge", "--ff-only", "--quiet", upstream)
-        remember(config, upstream)
+        try:
+            held = lock(Path.home().resolve())
+        except ValueError as error:
+            print(error)
+            return 0  # Someone is at the machine. The next run picks the update up.
+        with held:
+            # Record the verified commit before moving HEAD. Only retry that exact revision.
+            marker.write_text(upstream + "\n")
+            git("merge", "--ff-only", "--quiet", upstream)
+            remember(config, upstream)
     applied = subprocess.run([str(REPO / "install.sh"), "--sync", "--json"], input="",
                              capture_output=True, text=True, env={**os.environ, "DOTFILES_AUTO_SYNC": "1"})
     if applied.returncode:

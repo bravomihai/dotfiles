@@ -9,8 +9,9 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from apply import changes, deploy_home, deploy_system, reload_running, run as command
+from apply import changes, deploy_home, deploy_system, reload_running, run as command, state_dir
 from catalog import ROOT
+import initramfs
 import openrgb
 
 
@@ -119,12 +120,18 @@ def run(plan, home, system, ask=None, out=print, *, image_tool=None, feeds_image
         raise ValueError("Select all changed OpenRGB boot files together or skip them all.")
     if selected:
         # Apply the approved subset once, after all prompts. Skipped files have no side effects.
+        rebuild = image_tool and any(dest.relative_to("/") in feeds_image for dest in selected)
+        owed = initramfs.owed(state_dir(home))
+        if rebuild:
+            owed.parent.mkdir(parents=True, exist_ok=True)
+            owed.touch()
         deploy_system(selected)
         units = {unit for dest in selected for unit in (reloads or {}).get(dest, ())}
         if units:
             reload_running(units)
-        if image_tool and any(dest.relative_to("/") in feeds_image for dest in selected):
+        if rebuild:
             command(*image_tool.rebuild)
+            owed.unlink()
     if ask is not None and left:
         out(f"{left} item(s) left as they are.")
     return 1 if left else 0
