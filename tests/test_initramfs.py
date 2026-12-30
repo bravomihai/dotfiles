@@ -69,6 +69,14 @@ class HookTests(unittest.TestCase):
                     proc = subprocess.run([shell, "-n", path], capture_output=True, text=True)
                     self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_early_rgb_can_be_turned_off(self):
+        script = (HOOKS / "initramfs-tools/etc/initramfs-tools/scripts/init-top/openrgb").read_text()
+        check = next(line for line in script.splitlines() if "/proc/cmdline" in line).split(" /proc/cmdline")[0]
+        for cmdline, on in {"quiet openrgb.early": True, "openrgb.early=1 quiet": True, "openrgb.early=0": False,
+                            "openrgb.early=10": False, "xopenrgb.early": False, "quiet": False}.items():
+            with self.subTest(cmdline):
+                self.assertEqual(subprocess.run(["sh", "-c", check], input=cmdline + "\n", text=True).returncode == 0, on)
+
     def test_initramfs_tools_scripts_are_executable(self):
         for path in (HOOKS / "initramfs-tools").rglob("*"):
             if path.is_file():
