@@ -31,6 +31,21 @@ If the driver loads in the initramfs, the machine hibernates, but waking up fail
 
 Remove the `nvidia` names from `MODULES=()` in `/etc/mkinitcpio.conf`, rebuild one kernel's image, for example with `sudo mkinitcpio -p linux`, and reboot. Keep another kernel's image untouched until that boot worked. The passphrase prompt then uses the firmware's basic display, and the driver loads right after it.
 
+## Black passphrase prompt on wake
+
+Seen on a Gigabyte X870 board with an RTX 5080: after hibernating, the screen stayed black until the disk was unlocked, while normal boots showed the prompt. The machine was only waiting: typing the passphrase or PIN blind still brought the session back.
+
+What fixed it was a visit to the firmware settings. The likely setting is **ErP**, which cuts standby power when the machine is off, so waking becomes a full cold start. It wasn't tested apart from other settings.
+
+| With ErP on | Effect |
+| --- | --- |
+| Keyboard lights after a shutdown | should go off; without it they stayed lit |
+| Start from off | firmware takes about 54 s instead of 18 s |
+| Reboot | unchanged, about 17 s |
+| Power on by keyboard or network | usually stops working |
+
+Don't set `HibernateMode=shutdown` to fix the prompt on an NVIDIA machine. The prompt did show, but the machine never powered off: the session was saved and the fans kept running until a long press on the power button. Others [report the same](https://forums.developer.nvidia.com/t/hibernate-never-powers-off-stuck-in-nv-pci-shutdown-nv-drm-dev-unload-rtx-5070-laptop-nvidia-open-610-57/382485) with NVIDIA's open driver, versions 610 to 620. The default mode powers off properly.
+
 ## If waking up fails
 
 The machine boots normally, without the old session. To skip a saved image on purpose, press `e` on the entry in the boot menu and add `noresume`. `journalctl -b -g 'hibern|PM:'` says what went wrong.
