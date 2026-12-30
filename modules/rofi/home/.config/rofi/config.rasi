@@ -1,5 +1,6 @@
 configuration {
     hover-select: true;
+    parse-known-hosts: false;
 
     /* The launcher is "rofi -show combi". drun alone runs whatever you typed when no app matches;
        combi hands that text to its first mode, and no-match ignores it. */
