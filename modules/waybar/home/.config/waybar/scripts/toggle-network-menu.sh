@@ -7,7 +7,8 @@ menu_pidfile="$runtime_dir/waybar-network-menu.rofi.pid"
 exec 9>"$runtime_dir/waybar-network-menu.lock"
 if flock -n 9; then
     # Keep the lock in the wrapper so a connection editor can outlive the menu.
-    networkmanager_dmenu -pid "$menu_pidfile" 9>&-
+    # The first folder holds a rofi that ignores Enter when nothing matches.
+    PATH="$HOME/.config/networkmanager-dmenu/bin:$PATH" networkmanager_dmenu -pid "$menu_pidfile" 9>&-
     exit
 fi
 

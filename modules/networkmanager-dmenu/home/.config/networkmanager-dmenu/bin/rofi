@@ -1,0 +1,8 @@
+#!/bin/sh
+# The network menu's own rofi (toggle-network-menu.sh puts it first in PATH): Enter without a match does nothing.
+# networkmanager_dmenu crashes on text that isn't in its list. Only the Wi-Fi password has to be typed freely.
+PATH=${PATH#"${0%/*}:"}
+for arg; do
+    [ "$arg" = Passphrase ] && exec rofi "$@"
+done
+exec rofi -no-custom "$@"
