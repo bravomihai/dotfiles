@@ -10,8 +10,8 @@ if features.filemanager then
 end
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.window.float({ action = "toggle" }))
 if features.launcher then
-    hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("rofi -show drun"))
-    hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("rofi -show drun"))
+    hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("rofi -show combi"))
+    hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("rofi -show combi"))
 end
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only

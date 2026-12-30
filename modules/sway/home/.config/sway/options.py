@@ -33,8 +33,8 @@ def bindings(o):
     if o.get("filemanager"):
         yield "bindsym $mod+e exec dolphin"
     if o.get("launcher"):
-        yield "bindsym $mod+r exec rofi -show drun"
-        yield "bindsym $mod+space exec rofi -show drun"
+        yield "bindsym $mod+r exec rofi -show combi"
+        yield "bindsym $mod+space exec rofi -show combi"
     if o.get("clipboard"):
         yield "bindsym $mod+v exec ~/.local/bin/cliphist-pick"
     if o.get("screenshots"):

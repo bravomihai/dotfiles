@@ -1,5 +1,11 @@
 configuration {
     hover-select: true;
+
+    /* The launcher is "rofi -show combi". drun alone runs whatever you typed when no app matches;
+       combi hands that text to its first mode, and no-match ignores it. */
+    combi-modes: "no-match:~/.config/rofi/no-match.sh,drun";
+    combi-hide-mode-prefix: true;
+    display-combi: "drun";
 }
 
 @theme "select-dark"
